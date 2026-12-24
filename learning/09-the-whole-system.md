@@ -17,7 +17,7 @@ flowchart LR
 ## Two exchange threads
 
 - **IO thread:** all sockets. Reads orders, sends reports and market data.
-- **Matching thread:** only the engine. It never makes a system call while matching, so the network cannot delay it.
+- **Matching thread:** only the engine. It touches no socket, so the network cannot delay it. (The first order on a new ladder side does ask the kernel for memory. See chapter 5.)
 
 Each one owns its data. They share nothing except two SPSC queues.
 
