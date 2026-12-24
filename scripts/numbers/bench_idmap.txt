@@ -1,53 +1,53 @@
 == bench_idmap ==
 cpu: Intel(R) Xeon(R) Processor @ 2.10GHz | gcc 13.3.0
-pinned: 1 | load average: 5.76 (above ~1 means noisy)
-timer overhead: p50 24.8 ns, p99 30.5 ns (included in all latencies below)
+pinned: 1 | load average: 1.89 (above ~1 means noisy)
+timer overhead: p50 26.7 ns, p99 38.1 ns (included in all latencies below)
 
 --- 10000 live ids, 2000000 of each operation ---
 throughput                            M ops/s      ns/op       best      worst
-IdMap          insert                  122.95       8.13       7.36       8.61
-unordered_map  insert                   24.91      40.15      35.68      41.83
-IdMap          find                    214.35       4.67       3.84       4.82
-unordered_map  find                     64.26      15.56      15.31      16.23
-IdMap          take                     57.56      17.37      14.85      17.48
-unordered_map  take                     21.28      46.99      42.35      50.11
+IdMap          insert                  139.87       7.15       6.79       9.05
+unordered_map  insert                   25.47      39.26      32.76      64.51
+IdMap          find                    255.83       3.91       3.69       5.46
+unordered_map  find                     60.78      16.45      14.69      24.44
+IdMap          take                     69.75      14.34      13.57      18.37
+unordered_map  take                     20.95      47.74      38.66      80.51
 latency (ns)                          samples       p50       p90       p99     p99.9         max
-IdMap          insert                 2000000        47       110       171       310       81526
-unordered_map  insert                 2000000        80       130       200       470      334834
-IdMap          find                   2000000        47        92       151       308      197446
-unordered_map  find                   2000000        61        90       203       506      136843
-IdMap          take                   2000000        57       112       176       320       44486
-unordered_map  take                   2000000        95       123       255       632     1880650
+IdMap          insert                 2000000        69       127       218       462      100549
+unordered_map  insert                 2000000        62        98       160       325     2405451
+IdMap          find                   2000000        54       119       192       464      183910
+unordered_map  find                   2000000        49        73       160       346      281650
+IdMap          take                   2000000        72       136       222       481      212811
+unordered_map  take                   2000000        76        98       195       420      227944
 
 --- 100000 live ids, 2000000 of each operation ---
 throughput                            M ops/s      ns/op       best      worst
-IdMap          insert                   61.72      16.20      13.59      19.25
-unordered_map  insert                   14.63      68.35      53.71      97.64
-IdMap          find                    102.66       9.74       8.23      11.45
-unordered_map  find                     32.34      30.92      25.11      41.21
-IdMap          take                     31.82      31.43      25.25      36.02
-unordered_map  take                      8.22     121.70      93.73     171.97
+IdMap          insert                   70.70      14.14      13.40      15.41
+unordered_map  insert                   16.60      60.23      54.06      64.25
+IdMap          find                    118.08       8.47       7.76       9.09
+unordered_map  find                     36.55      27.36      25.06      29.56
+IdMap          take                     38.22      26.16      24.71      28.69
+unordered_map  take                      9.34     107.06      93.84     117.59
 latency (ns)                          samples       p50       p90       p99     p99.9         max
-IdMap          insert                 2000000       109       232       441       674      562384
-unordered_map  insert                 2000000       107       302       594      1036     2031984
-IdMap          find                   2000000        91       200       398       575      133816
-unordered_map  find                   2000000       231       415       678      1287      186112
-IdMap          take                   2000000       114       238       443       678      245832
-unordered_map  take                   2000000       310       518       807      3992      245419
+IdMap          insert                 2000000       118       253       464       723      651275
+unordered_map  insert                 2000000       103       415      1013      1660      220265
+IdMap          find                   2000000        94       213       420       624      248141
+unordered_map  find                   2000000       278       560       887      2300      744366
+IdMap          take                   2000000       122       260       470       750      281295
+unordered_map  take                   2000000       367       693      1059      5760     1981301
 
 --- 1000000 live ids, 2000000 of each operation ---
 throughput                            M ops/s      ns/op       best      worst
-IdMap          insert                   35.47      28.19      26.93      31.51
-unordered_map  insert                    8.70     114.99     106.47     181.56
-IdMap          find                     59.52      16.80      16.24      19.01
-unordered_map  find                     14.63      68.36      67.07      96.40
-IdMap          take                     17.53      57.03      54.98      64.29
-unordered_map  take                      3.27     305.80     293.84     438.57
+IdMap          insert                   28.76      34.77      31.56      35.41
+unordered_map  insert                    7.26     137.82     130.68     161.33
+IdMap          find                     49.71      20.12      18.80      20.24
+unordered_map  find                     11.41      87.61      81.86     100.44
+IdMap          take                     14.76      67.74      63.35      69.57
+unordered_map  take                      2.48     403.33     368.29     423.54
 latency (ns)                          samples       p50       p90       p99     p99.9         max
-IdMap          insert                 2000000       183       346       540       891      296246
-unordered_map  insert                 2000000        72       478       940      2849      389440
-IdMap          find                   2000000       173       300       466       765      561911
-unordered_map  find                   2000000       563       838      1188      6582      924109
-IdMap          take                   2000000       198       361       529      1196     2321105
-unordered_map  take                   2000000       720      1013      1417     14750     1817005
+IdMap          insert                 2000000       198       335       499      1104      241338
+unordered_map  insert                 2000000        85       552      1470      2971      153336
+IdMap          find                   2000000       188       306       474       880      187565
+unordered_map  find                   2000000       620       921      1318     12434      389627
+IdMap          take                   2000000       214       367       518      1287      507725
+unordered_map  take                   2000000       784      1120      1584     18407     1167223
 

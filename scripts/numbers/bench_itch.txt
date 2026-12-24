@@ -1,21 +1,20 @@
 == bench_itch ==
 cpu: Intel(R) Xeon(R) Processor @ 2.10GHz | gcc 13.3.0
-pinned: 1 | load average: 4.87 (above ~1 means noisy)
-timer overhead: p50 27.6 ns, p99 37.1 ns (included in all latencies below)
+pinned: 1 | load average: 1.58 (above ~1 means noisy)
+timer overhead: p50 25.7 ns, p99 35.2 ns (included in all latencies below)
 
 5000000 measured messages after 3207744 warm-up, 2000 symbols, 500000 live orders, 246 MB feed
 
 throughput                            M ops/s      ns/op       best      worst
-parse only (upper bound)                65.20      15.34      12.81      16.02
-MarketBook, no prefetch                  3.92     254.91     198.92     304.61
-MarketBook, prefetch 1 ahead             4.75     210.49     195.73     297.37
-MarketBook, prefetch 2 ahead             4.40     227.15     214.41     299.26
-MarketBook, prefetch 4 ahead             4.37     229.07     215.20     283.47
-MarketBook, prefetch 8 ahead             4.40     227.21     211.94     277.40
-MarketBook, prefetch 16 ahead            3.70     270.47     218.85     274.23
-unordered_map + map                      1.08     926.78     681.22     957.17
+parse only (upper bound)                65.31      15.31      14.32      15.48
+MarketBook, no prefetch                  3.79     263.59     245.62     278.13
+MarketBook, prefetch 4 then 2            7.45     134.22     129.23     135.98
+MarketBook, prefetch 8 then 4            8.03     124.60     120.99     127.74
+MarketBook, prefetch 16 then 8           7.31     136.74     132.07     140.02
+MarketBook, prefetch 32 then 16          7.28     137.28     131.81     143.20
+unordered_map + map                      1.12     895.38     868.00     983.24
 
 latency (ns)                          samples       p50       p90       p99     p99.9         max
-MarketBook, no prefetch              10000000       529       864      1180     12312     4410046
-MarketBook, prefetch 4 ahead         10000000       518       845      1158     12068     4577820
-unordered_map + map                  10000000      1127      1813      2712     23161     4536895
+MarketBook, no prefetch              10000000       478       800      1112      6003     1776713
+MarketBook, prefetch 8 then 4        10000000       124       323       540      2880      585514
+unordered_map + map                  10000000      1066      1721      2575     22064     1451384

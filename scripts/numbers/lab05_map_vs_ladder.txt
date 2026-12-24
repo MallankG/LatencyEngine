@@ -1,6 +1,6 @@
               add+remove level (ns)       read best price (ns)
   levels      std::map       ladder      std::map       ladder
-      10          54.3         10.1           0.4          2.2
-     100          73.7          9.9           0.4          1.9
-    1000         109.3          6.1           0.4          1.4
+      10          45.0          8.1           0.8          2.2
+     100          72.8         10.8           0.4          2.1
+    1000         113.6         10.7           0.4          2.1
 (checksum 59988000000000)

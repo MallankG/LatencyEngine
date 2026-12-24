@@ -1,4 +1,4 @@
-if, shuffled                   4.56 ns per value   (checksum 1916113240)
-if, sorted                     0.45 ns per value   (checksum 1916113240)
-no if, shuffled                0.38 ns per value   (checksum 1916113240)
-no if, sorted                  0.38 ns per value   (checksum 1916113240)
+if, shuffled                   4.42 ns per value   (checksum 1916113240)
+if, sorted                     0.35 ns per value   (checksum 1916113240)
+no if, shuffled                0.39 ns per value   (checksum 1916113240)
+no if, sorted                  0.39 ns per value   (checksum 1916113240)

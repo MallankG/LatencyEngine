@@ -1,7 +1,7 @@
              1st touch (ns/4KB) 2nd touch (ns/4KB)    random read    huge MB
-4 KB pages               1685.1               30.5       246.6 ns          0
-2 MB pages               1017.6               31.1       185.8 ns        256
-4 KB pages               1695.4               33.2       221.4 ns          0
-2 MB pages                982.3               31.2       183.0 ns        256
-4 KB pages               1613.3               32.7       242.0 ns          0
-2 MB pages                820.1               30.0       182.0 ns        256
+4 KB pages               1682.9               26.6       201.6 ns          0
+2 MB pages                817.7               29.2       170.1 ns        256
+4 KB pages               1492.6               29.9       196.6 ns          0
+2 MB pages                630.6               31.1       186.4 ns        256
+4 KB pages               1547.3               26.6       191.0 ns          0
+2 MB pages                577.1               30.2       175.7 ns        256
