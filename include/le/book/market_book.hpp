@@ -25,8 +25,33 @@ public:
     LE_INLINE itch::ParseResult apply(const std::uint8_t* msg, std::size_t len) {
         return itch::parse(msg, len, *this);
     }
-    LE_INLINE void prefetch_for(const std::uint8_t* msg, std::size_t len) const noexcept {
-        if (const OrderId id = itch::peek_order_id(msg, len)) ids_.prefetch_slot(id);
+    // Two-step prefetch. Each step loads what the next one needs to read:
+    // far (~8 messages early): hash slot + ladder headers;
+    // near (~4 early): the order node, or for an add the price level.
+    // Only hints, so a wrong guess is harmless. Worth it for a whole market;
+    // a slowdown for a few stocks whose books already fit in cache.
+    LE_INLINE void prefetch_far(const std::uint8_t* msg, std::size_t len) const noexcept {
+        const OrderId id = itch::peek_order_id(msg, len);
+        if (id == 0) return;
+        ids_.prefetch_slot(id);
+        if (const Book* b = books_[itch::load_be<std::uint16_t>(msg + 1)].get()) {
+            prefetch(&b->sides[0]);
+            prefetch(&b->sides[1]);
+        }
+    }
+    LE_INLINE void prefetch_near(const std::uint8_t* msg, std::size_t len) const noexcept {
+        const OrderId id = itch::peek_order_id(msg, len);
+        if (id == 0) return;
+        if (msg[0] == 'A' || msg[0] == 'F') {
+            const Book* b = books_[itch::load_be<std::uint16_t>(msg + 1)].get();
+            if (!b || len < 36) return;
+            const Side side = msg[19] == 'S' ? Side::Sell : Side::Buy;
+            const auto price = itch::load_be<std::uint32_t>(msg + 32);
+            if (price <= static_cast<std::uint32_t>(kMaxPrice))
+                b->side(side).prefetch_key(price_to_key(side, static_cast<Price>(price)));
+        } else if (const OrderIdx i = ids_.find(id)) {
+            prefetch(&pool_[i]);
+        }
     }
 
     Bbo bbo(SymbolId s) const noexcept { return books_[s] ? books_[s]->bbo() : Bbo{}; }

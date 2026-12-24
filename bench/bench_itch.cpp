@@ -1,5 +1,6 @@
 // How fast can we rebuild all books from an ITCH feed, and does prefetching
-// the order-id slot a few messages ahead help?
+// a few messages ahead help? ("8 then 4": the hash slot 8 messages early, the
+// order or price level it leads to 4 early.)
 // Usage: bench_itch [cpu=-1] [measured_messages=5000000] [live_orders=500000] [symbols=2000]
 #include <map>
 #include <memory>
@@ -162,47 +163,55 @@ struct ParseOnly {  // decodes every field, keeps no book
 
 LE_INLINE std::size_t length_at(const std::uint8_t* p) { return itch::load_be<std::uint16_t>(p); }
 
-// Calls f(message, length) on each message. `hint` sees each message
-// `Ahead` messages earlier.
-template <unsigned Ahead, class Hint, class F>
-LE_INLINE void walk(const std::uint8_t* p, const std::uint8_t* end, Hint&& hint, F&& f) {
-    const std::uint8_t* q = p;
-    for (unsigned i = 0; i < Ahead && q != end; ++i) q += 2 + length_at(q);
+// Calls f(message, length) on each message. With a book, also prefetches for
+// messages Far ahead and Far/2 ahead.
+template <unsigned Far, class F>
+LE_INLINE void walk(const std::uint8_t* p, const std::uint8_t* end, const MarketBook* book, F&& f) {
+    const auto skip = [end](const std::uint8_t* q, unsigned n) {
+        while (n-- != 0 && q != end) q += 2 + length_at(q);
+        return q;
+    };
+    const std::uint8_t *far = skip(p, Far), *near = skip(p, Far / 2);
     while (p != end) {
-        if (Ahead != 0 && q != end) {
-            const std::size_t n = length_at(q);
-            hint(q + 2, n);
-            q += 2 + n;
+        if constexpr (Far != 0) {
+            if (far != end) {
+                const std::size_t n = length_at(far);
+                book->prefetch_far(far + 2, n);
+                far += 2 + n;
+            }
+            if (near != end) {
+                const std::size_t n = length_at(near);
+                book->prefetch_near(near + 2, n);
+                near += 2 + n;
+            }
         }
         const std::size_t n = length_at(p);
         f(p + 2, n);
         p += 2 + n;
     }
 }
-constexpr auto kNoHint = [](const std::uint8_t*, std::size_t) {};
 
 void check(const Feed& f, const auto& book) {
     for (std::size_t s = 0; s < f.final_bbo.size(); ++s)
         bench::require(book.bbo(static_cast<SymbolId>(s + 1)) == f.final_bbo[s], "final best prices match the exchange");
 }
 
-template <unsigned Ahead>
+template <unsigned Far>
 void run_market(const Feed& f, bench::Runs* runs, Histogram* h) {
     const auto owner = std::make_unique<MarketBook>(f.live * 2);
     MarketBook* const b = owner.get();
     const std::uint8_t *mid = f.bytes.data() + f.warm_bytes, *end = f.bytes.data() + f.bytes.size();
     const auto apply = [b](const std::uint8_t* p, std::size_t n) { b->apply(p, n); };
-    const auto hint = [b](const std::uint8_t* p, std::size_t n) { b->prefetch_for(p, n); };
-    walk<0>(f.bytes.data(), mid, kNoHint, apply);
+    walk<0>(f.bytes.data(), mid, nullptr, apply);
     if (h) {
-        walk<Ahead>(mid, end, hint, [&](const std::uint8_t* p, std::size_t n) {
+        walk<Far>(mid, end, b, [&](const std::uint8_t* p, std::size_t n) {
             const auto t0 = ticks_begin();
             b->apply(p, n);
             h->record(ticks_end() - t0);
         });
     } else {
         const auto t0 = ticks_begin();
-        walk<Ahead>(mid, end, hint, apply);
+        walk<Far>(mid, end, b, apply);
         runs->add(ticks_end() - t0, f.msgs - f.warm_msgs);
     }
     bench::require(b->stats().unknown_order + b->stats().inconsistent + b->stats().capacity_drops == 0, "clean feed");
@@ -213,16 +222,16 @@ void run_std(const Feed& f, bench::Runs* runs, Histogram* h) {
     StdBook b(f.final_bbo.size(), f.live * 2);
     const std::uint8_t *mid = f.bytes.data() + f.warm_bytes, *end = f.bytes.data() + f.bytes.size();
     const auto apply = [&](const std::uint8_t* p, std::size_t n) { b.apply(p, n); };
-    walk<0>(f.bytes.data(), mid, kNoHint, apply);
+    walk<0>(f.bytes.data(), mid, nullptr, apply);
     if (h) {
-        walk<0>(mid, end, kNoHint, [&](const std::uint8_t* p, std::size_t n) {
+        walk<0>(mid, end, nullptr, [&](const std::uint8_t* p, std::size_t n) {
             const auto t0 = ticks_begin();
             b.apply(p, n);
             h->record(ticks_end() - t0);
         });
     } else {
         const auto t0 = ticks_begin();
-        walk<0>(mid, end, kNoHint, apply);
+        walk<0>(mid, end, nullptr, apply);
         runs->add(ticks_end() - t0, f.msgs - f.warm_msgs);
     }
     check(f, b);
@@ -231,7 +240,7 @@ void run_std(const Feed& f, bench::Runs* runs, Histogram* h) {
 void run_parse(const Feed& f, bench::Runs& runs) {
     ParseOnly sink;
     const auto t0 = ticks_begin();
-    walk<0>(f.bytes.data() + f.warm_bytes, f.bytes.data() + f.bytes.size(), kNoHint,
+    walk<0>(f.bytes.data() + f.warm_bytes, f.bytes.data() + f.bytes.size(), nullptr,
             [&](const std::uint8_t* p, std::size_t n) { itch::parse(p, n, sink); });
     runs.add(ticks_end() - t0, f.msgs - f.warm_msgs);
     bench::keep(sink.sum);
@@ -247,38 +256,38 @@ int main(int argc, char** argv) {
     std::printf("%zu measured messages after %zu warm-up, %zu symbols, %u live orders, %zu MB feed\n\n",
                 f.msgs - f.warm_msgs, f.warm_msgs, symbols, f.live, f.bytes.size() >> 20);
 
-    bench::Runs parse, p0, p1, p2, p4, p8, p16, base;
+    bench::Runs parse, p0, p4, p8, p16, p32, base;
     for (int r = 0; r < 5; ++r) {  // interleaved, so noise hits every row alike
         run_parse(f, parse);
         run_market<0>(f, &p0, nullptr);
-        run_market<1>(f, &p1, nullptr);
-        run_market<2>(f, &p2, nullptr);
         run_market<4>(f, &p4, nullptr);
         run_market<8>(f, &p8, nullptr);
         run_market<16>(f, &p16, nullptr);
+        run_market<32>(f, &p32, nullptr);
         run_std(f, &base, nullptr);
     }
     bench::Runs::print_header();
     parse.print_row("parse only (upper bound)");
     p0.print_row("MarketBook, no prefetch");
-    p1.print_row("MarketBook, prefetch 1 ahead");
-    p2.print_row("MarketBook, prefetch 2 ahead");
-    p4.print_row("MarketBook, prefetch 4 ahead");
-    p8.print_row("MarketBook, prefetch 8 ahead");
-    p16.print_row("MarketBook, prefetch 16 ahead");
+    p4.print_row("MarketBook, prefetch 4 then 2");
+    p8.print_row("MarketBook, prefetch 8 then 4");
+    p16.print_row("MarketBook, prefetch 16 then 8");
+    p32.print_row("MarketBook, prefetch 32 then 16");
     base.print_row("unordered_map + map");
 
     // The timer's fences stop the CPU overlapping neighbouring messages, so
     // these are "one message on its own" costs, higher than the ns/op above.
+    // The prefetch calls run outside the timed part, so judge prefetching by the
+    // throughput table, not by this one.
     std::vector<Histogram> h(3);
     for (int r = 0; r < 2; ++r) {
         run_market<0>(f, nullptr, &h[0]);
-        run_market<4>(f, nullptr, &h[1]);
+        run_market<8>(f, nullptr, &h[1]);
         run_std(f, nullptr, &h[2]);
     }
     std::printf("\n");
     Histogram::print_header();
     h[0].print_row("MarketBook, no prefetch", ns_per_tick());
-    h[1].print_row("MarketBook, prefetch 4 ahead", ns_per_tick());
+    h[1].print_row("MarketBook, prefetch 8 then 4", ns_per_tick());
     h[2].print_row("unordered_map + map", ns_per_tick());
 }

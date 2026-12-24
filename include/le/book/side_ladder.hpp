@@ -37,6 +37,15 @@ public:
     LE_INLINE Level& best_level() noexcept { return hot_[best_index()]; }
     LE_INLINE const Level& best_level() const noexcept { return hot_[best_index()]; }
 
+    // Hints only: pull what append/remove at `key` will touch into cache.
+    LE_INLINE void prefetch_key(std::int32_t key) const noexcept {
+        const std::uint64_t d = offset(key);
+        if (d >= span_) return;
+        const std::uint32_t idx = to_index(d);
+        prefetch(&hot_[idx]);
+        prefetch(&words_[idx / 64]);
+    }
+
     // Add order i (already filled in) at the back of the queue for `key`.
     LE_INLINE void append(OrderPool& pool, OrderIdx i, std::int32_t key) {
         if (LE_UNLIKELY(!fine_ && key % kPennyTick != 0)) refine(key);

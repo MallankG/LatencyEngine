@@ -57,11 +57,29 @@ public:
 
 private:
     void send(std::size_t n) {
-        book.prefetch_for(buf_, n);
+        book.prefetch_far(buf_, n);  // must never change the result
+        book.prefetch_near(buf_, n);
         ASSERT_EQ(book.apply(buf_, n), itch::ParseResult::Ok);
     }
     std::uint8_t buf_[itch::kMaxMessage] = {};
 };
+
+TEST(MarketBook, PrefetchIgnoresGarbage) {
+    // Prefetch runs before validation, so it sees raw bytes. ASan checks that
+    // it never reads past the message.
+    Feed f(10);
+    f.add(5, 1, Side::Buy, 100, 1'000'000);
+    for (const char type : {'A', 'F', 'E', 'D', 'U', 'Z'})
+        for (std::size_t len = 0; len <= itch::kMaxMessage; ++len)
+            for (const int fill : {0x00, 0x05, 0xFF}) {
+                std::vector<std::uint8_t> m(len, static_cast<std::uint8_t>(fill));
+                if (len > 0) m[0] = static_cast<std::uint8_t>(type);
+                if (len > 2) m[1] = 0, m[2] = 5;  // a stock that has a book
+                f.book.prefetch_far(m.data(), len);
+                f.book.prefetch_near(m.data(), len);
+            }
+    EXPECT_EQ(f.book.bbo(5).bid_qty, 100U);
+}
 
 TEST(MarketBook, BuildsAndShrinksABook) {
     Feed f(10);

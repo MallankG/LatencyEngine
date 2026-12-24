@@ -40,7 +40,7 @@ int main(int argc, char** argv) {
     const int cpu_a = argc > 1 ? std::atoi(argv[1]) : 1;
     const int cpu_b = argc > 2 ? std::atoi(argv[2]) : 2;
     std::printf("%22s %14s\n", "distance between them", "ns per add");
-    for (const std::size_t bytes : {8, 32, 64, 128}) {
+    for (const std::size_t bytes : {8U, 32U, 64U, 128U}) {
         double best = 1e9;
         for (int repeat = 0; repeat < 5; ++repeat) {
             const auto t0 = le::mono_ns();

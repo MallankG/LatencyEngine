@@ -33,7 +33,9 @@ That is why the project fixes sizes with `static_assert`:
 
 ## Prefetching: ask early
 
-The CPU spots simple patterns, like walking through an array, and loads the next lines before you ask. It cannot guess a random hash slot. But sometimes **we** know what is coming. While handling message 1, we can already see message 5 in the buffer. So `MarketBook::prefetch_for` tells the CPU "start fetching that slot", and by the time we get there it has arrived.
+The CPU spots simple patterns, like walking through an array, and loads the next lines before you ask. It cannot guess a random hash slot. But sometimes **we** know what is coming. While handling message 1, we can already see message 9 in the buffer. So `MarketBook::prefetch_far` tells the CPU "start fetching its hash slot". Four messages later, `prefetch_near` reads that slot and starts fetching the order it points to. By the time we handle message 9, both have arrived.
+
+The first version only fetched the hash slot, and it hardly helped: the wait just moved to the next step. And for a few stocks that already fit in cache, prefetching makes things *slower*. Both results are in [decision 019](../docs/architecture/decisions/019-prefetch-lookahead.md).
 
 ## Branches
 

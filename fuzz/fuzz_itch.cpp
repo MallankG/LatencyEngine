@@ -122,7 +122,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         const std::vector<std::uint8_t> msg = next_message(r);  // exact size for ASan
         Checker c{msg.data()};
         const auto result = itch::parse(msg.data(), msg.size(), c);
-        book.prefetch_for(msg.data(), msg.size());
+        book.prefetch_far(msg.data(), msg.size());
+        book.prefetch_near(msg.data(), msg.size());
         require(book.apply(msg.data(), msg.size()) == result);
         if (result == itch::ParseResult::Ok) symbols.insert(c.locate());
     }

@@ -11,31 +11,44 @@ In a replay of a market data file, each message names an order ID. With many liv
 | Do nothing | Simple | Pays each cache miss in full |
 | Use huge pages only | Fewer TLB misses | The data itself still misses |
 | Two threads, one warming the cache | Hides more | Another core; hard to keep in step |
-| **Look a few messages ahead and prefetch** | Misses overlap; few lines of code | Works only when future messages are already here |
+| Look ahead, prefetch the hash slot only | Few lines of code | We built this first. It showed no reliable gain |
+| **Look ahead in two steps** | Covers the whole chain of misses | More code; slower when everything already fits in cache |
 
 ## Choice
 
-A **prefetch** is a hint that tells the CPU to start loading a cache line, and not to wait for it. `MarketBook::prefetch_for(msg, len)` reads the order ID of a later message with `itch::peek_order_id`, computes its home slot in the `IdMap`, and prefetches it. The loop in [le_itch_replay.cpp](../../../apps/le_itch_replay.cpp) calls it for a message some steps ahead of the one it is applying. The distance is the `--prefetch` option (8 by default, 0 turns it off). The live trader does not prefetch.
+A **prefetch** is a hint that tells the CPU to start loading a cache line without waiting for it. We do it twice for each message:
+
+1. **Far** (8 messages early), `MarketBook::prefetch_far`: the hash slot of the order ID, and the headers of the stock's two ladders.
+2. **Near** (4 messages early), `MarketBook::prefetch_near`: by now the hash slot has arrived, so read it and prefetch the order it points to. For an add there is no order yet, so prefetch the price level instead.
+
+[le_itch_replay.cpp](../../../apps/le_itch_replay.cpp) has a `--prefetch=N` option: N is the far distance, N/2 the near one. The default is 8, and 0 turns it off. The live trader does not prefetch.
 
 See [market_book.hpp](../../../include/le/book/market_book.hpp).
 
 ## Why
 
-In a file or a full packet, the future is already in memory. A CPU can have several cache misses in progress at once. If we start them early, they overlap.
+In a file or a full packet, the future is already in memory. A CPU can wait for several cache misses at once, so starting them early makes them overlap.
 
-It is only a hint. A wrong address does no harm. So the bounds check in `peek_order_id` is all the validation we need.
+One step is not enough because the misses form a **chain**. The hash slot tells us where the order is, and only then can we fetch the order. Fetching just the first link moves the wait to the second one.
+
+It is only a hint. A wrong address does no harm. The bytes have not been validated yet, so these functions check the message length before reading each field.
 
 ## What it costs us
 
-- Each message is looked at twice.
-- The distance must be tuned. Too short, and the data is not there yet. Too long, and it may be thrown out again before use.
-- It only covers the hash slot. The order itself, its neighbours and the level can still miss.
-- If the table fits in the cache, the extra work is wasted.
+- Each message is looked at three times.
+- For a few stocks whose books fit in cache, it is a clear slowdown, about 30% in our runs.
+- The distance needs tuning, though 4 to 32 all gave similar results here.
 
 ## When it would be the wrong choice
 
-On a live feed that is quiet, each packet holds one or two messages. There is no future to look at. Prefetch helps when we are catching up, not when we are waiting.
+On a quiet live feed, each packet holds one or two messages. There is no future to look at. And if you follow only a few stocks, turn it off.
 
 ## How to check it
 
-`bench_itch` runs without lookahead and with distances from 1 to 16. Run it once with a small book and once with a very large one. `perf stat -e cache-misses` should show where the time goes. Results belong in [BENCHMARKS.md](../../BENCHMARKS.md).
+`bench_itch` compares distances 0 to 32. Run it once with the defaults (500,000 orders, 2,000 stocks) and once small:
+
+```bash
+./build/bench/bench_itch -1 3000000 2000 10
+```
+
+Judge by the throughput table. The latency table does not include the cost of the prefetch calls. Results are in [BENCHMARKS.md](../../BENCHMARKS.md).
