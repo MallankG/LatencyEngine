@@ -1,0 +1,5 @@
+                             1 thread      2 threads   (ns per operation)
+store, relaxed                   0.24           0.27
+store, release                   0.28           0.23
+store, seq_cst                   5.87          39.40
+fetch_add, relaxed               6.50          13.26

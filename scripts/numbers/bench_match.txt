@@ -1,0 +1,61 @@
+== bench_match ==
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz | gcc 13.3.0
+pinned: 1 | load average: 5.22 (above ~1 means noisy)
+timer overhead: p50 31.4 ns, p99 41.9 ns (included in all latencies below)
+
+--- ~998 live orders, 1 symbol(s), 1000000 measured commands ---
+throughput                            M ops/s      ns/op       best      worst
+MatchingEngine                          22.77      43.92      43.58      48.36
+ReferenceEngine                          6.37     157.00     150.85     159.90
+latency (ns)                          samples       p50       p90       p99     p99.9         max
+Matching   new, rests                 1427340        68        84       155       525      170813
+Reference  new, rests                 1427340       143       190       308      1051     4080755
+Matching   new, trades                 262932        98       130       207       685       44855
+Reference  new, trades                 262932       138       259       430      1272      166171
+Matching   cancel                     1112517        64        73       167       518     4085776
+Reference  cancel                     1112517       152       197       340      1165     4064677
+Matching   replace                     197211        85       113       207       628     4043203
+Reference  replace                     197211       262       350       552      3535     4066508
+
+--- ~9985 live orders, 10 symbol(s), 1000000 measured commands ---
+throughput                            M ops/s      ns/op       best      worst
+MatchingEngine                          27.02      37.00      33.26      37.58
+ReferenceEngine                          5.15     194.12     175.46     207.56
+latency (ns)                          samples       p50       p90       p99     p99.9         max
+Matching   new, rests                 1427709        69        86       200       451      471629
+Reference  new, rests                 1427709       169       264       434      1043      292862
+Matching   new, trades                 262512       102       149       274       567      173757
+Reference  new, trades                 262512       213       478       834      2133       74436
+Matching   cancel                     1112073        68       114       231       502      137330
+Reference  cancel                     1112073       266       398       609      2316      177602
+Matching   replace                     197706        89       149       276       571      178897
+Reference  replace                     197706       398       601       940      6613      120247
+
+--- ~99999 live orders, 100 symbol(s), 1000000 measured commands ---
+throughput                            M ops/s      ns/op       best      worst
+MatchingEngine                          15.89      62.94      59.38      68.46
+ReferenceEngine                          1.89     528.25     507.97     626.33
+latency (ns)                          samples       p50       p90       p99     p99.9         max
+Matching   new, rests                 1427388        73       128       285       609      173714
+Reference  new, rests                 1427388       264       540       982      7649     2021215
+Matching   new, trades                 263052       125       253       472      1478      711775
+Reference  new, trades                 263052       632      1409      2483     26575      525883
+Matching   cancel                     1112982       124       216       417       960      264612
+Reference  cancel                     1112982       769      1097      1653     30232     1815461
+Matching   replace                     196578       148       259       478      1592      184289
+Reference  replace                     196578       963      1500      2666     33402     1799917
+
+--- ~100000 live orders, 1000 symbol(s), 1000000 measured commands ---
+throughput                            M ops/s      ns/op       best      worst
+MatchingEngine                           8.98     111.39      97.38     119.33
+ReferenceEngine                          1.34     744.37     727.87     789.27
+latency (ns)                          samples       p50       p90       p99     p99.9         max
+Matching   new, rests                 1402041       180       312       560      1584     1956299
+Reference  new, rests                 1402041       556       952      1516     15177     6044208
+Matching   new, trades                 223377       316       521       830      5180     1212853
+Reference  new, trades                 223377       864      1782      3078     30598     2499155
+Matching   cancel                     1167975       239       401       655      3794      864514
+Reference  cancel                     1167975      1013      1493      2209     33402     6120586
+Matching   replace                     206607       276       476       788      4784      111308
+Reference  replace                     206607      1249      1980      3276     36571     2926353
+

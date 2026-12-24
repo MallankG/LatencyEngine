@@ -1,0 +1,24 @@
+== bench_queue ==
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz | gcc 13.3.0
+pinned: 1 | load average: 4.39 (above ~1 means noisy)
+timer overhead: p50 31.4 ns, p99 38.1 ns (included in all latencies below)
+
+second thread on cpu 2, capacity 4096
+
+payload 8 bytes (one integer), 7 runs
+throughput                            M ops/s      ns/op       best      worst
+SpscQueue                               80.57      12.41      10.16      17.14
+naive SPSC                               6.07     164.68     160.78     172.07
+mutex + deque                            4.22     236.78     221.78     275.70
+
+payload 64 bytes (a matching-engine Event), 7 runs
+throughput                            M ops/s      ns/op       best      worst
+SpscQueue                               12.11      82.61      50.53      89.65
+naive SPSC                               4.41     226.57     204.13     248.53
+mutex + deque                            3.36     297.40     277.65     396.00
+
+ping-pong round trip = two hand-offs
+latency (ns)                          samples       p50       p90       p99     p99.9         max
+SpscQueue                             1000000       876      1043      1302     16700     1931577
+naive SPSC                            1000000      1173      1440      1843     27672     3179280
+mutex + deque                         1000000      2819     19017     35596     62415    21485810
