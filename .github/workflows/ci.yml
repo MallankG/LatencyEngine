@@ -1,0 +1,67 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # UBSan only prints by default. This makes a finding fail the test.
+  UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: gcc release, cxx: g++, type: Release, sanitize: "" }
+          - { name: clang release, cxx: clang++, type: Release, sanitize: "" }
+          - { name: asan + ubsan, cxx: g++, type: RelWithDebInfo, sanitize: "address,undefined" }
+          - { name: tsan, cxx: g++, type: RelWithDebInfo, sanitize: thread }
+    env:
+      CXX: ${{ matrix.cxx }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y g++ clang cmake ninja-build
+      # TSan needs the kernel to randomize addresses a little less.
+      - if: matrix.sanitize == 'thread'
+        run: sudo sysctl vm.mmap_rnd_bits=28
+      - name: Configure
+        run: >
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.type }}
+          -DLE_NATIVE=OFF -DLE_WERROR=ON "-DLE_SANITIZE=${{ matrix.sanitize }}"
+      - run: cmake --build build
+      - run: ctest --test-dir build --output-on-failure
+
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CXX: clang++
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y clang libclang-rt-18-dev cmake ninja-build
+      - run: cmake -S . -B build -G Ninja -DLE_FUZZ=ON -DLE_NATIVE=OFF -DLE_WERROR=ON -DBUILD_TESTING=OFF
+      - run: cmake --build build --target fuzz_itch fuzz_engine
+      - run: ./build/fuzz_itch -max_total_time=60 -max_len=1024
+      - run: ./build/fuzz_engine -max_total_time=60 -max_len=4096
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crashing-inputs
+          path: crash-*
+          if-no-files-found: ignore
