@@ -23,7 +23,7 @@ The matching thread appends each `Command` to a memory-mapped file, then runs it
 
 - The whole file is created at startup with real disk blocks (`posix_fallocate`), and its pages are loaded then (`MAP_POPULATE`). So a full disk is found before trading, and page faults happen before trading.
 - The header holds the number of symbols, the pool size and a command count. The count goes up with a **release** store after the command is written. So after a process crash, a half-written command is never counted.
-- When the journal is full, the exchange refuses **every** further command with `JournalFull`. It will not do something it cannot record.
+- The last part of the file is kept for cancels: one place for each order that could be resting. When only that part is left, new orders and changes get `JournalFull`, but clients can still take their orders out. In this part only cancels that succeed are written, so a flood of failing cancels cannot use it up.
 - An existing file is never overwritten. It may be the only record of a crash.
 
 `le_journal_replay` reads the file, runs a fresh engine twice, and compares the two state hashes.
@@ -38,7 +38,7 @@ The command is saved before it is processed. So there is never a trade without a
 
 - **Power loss can lose the newest commands**, even ones that clients already got replies for. We say this openly. Real exchanges replicate to other machines first.
 - After the kernel writes a page to disk, the next write to that page can cause a small page fault. The kernel may also make us wait while the write is in progress. So the journal adds some tail latency.
-- Fixed capacity. A full journal stops the exchange, and that includes cancels.
+- Fixed capacity. When it is used up, trading stops and only cancels work.
 - There is no checksum per command. After a power loss, the count may have reached the disk before the commands it counts. Replay would not notice.
 - The journal is tied to the struct layout and the engine version. If the matching rules change, old journals give different results.
 - The file is large: 48 bytes for every command, including rejected ones.

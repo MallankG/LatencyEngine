@@ -25,14 +25,14 @@ This is a learning project for one machine or a small trusted network. **Do not 
 | No encryption and no signatures | Anyone on the network can read everything and send fake packets |
 | Fake market data | One forged packet with a huge sequence number puts a trader in a gap that never closes. One forged *first* packet makes it follow the wrong session and ignore the real one |
 | Forged sender on a retransmit request | A 20-byte request can cause a much larger answer to be sent to somebody else |
-| Only 16 connections, and no idle timeout | One program can take every place and keep it |
-| No keep-alive on TCP | If a client's machine loses power or its cable, the exchange may not notice for a long time. Until then its orders stay in the book |
-| No message rate limit on the exchange | One busy client can fill the shared command queue and slow down everybody. The trader's own rate limit protects only against its own bugs |
+| Only 16 connections, and an idle one is never closed | One program can take every place and keep it |
+| Only TCP keep-alive, no heartbeat of our own | A dead machine is noticed after a few seconds. A program that is frozen but still running is not, and its orders stay in the book |
+| No message rate limit on the exchange | Clients take turns, so one flooding client cannot shut out the others, but it still makes everybody wait longer |
 | **Slow books on purpose** | A client can place many orders at far-away prices, then add and cancel a much better one again and again. Each step moves the ladder's window ("recenter ping-pong"). Many deep price levels also make each far-away order slower |
 | One command, much work | A large order that fills against thousands of small ones, or a fill-or-kill that checks thousands, holds up the matching thread for that long |
-| Journal | Not encrypted, no checksum per command. When it is full, the exchange refuses everything, cancels included |
+| Journal | Not encrypted, no checksum per command. When it is nearly full, the exchange accepts only cancels |
 
-These are acceptable for a demo. For a real system, the first steps would be login, a rate limit per client, TCP keep-alive or protocol heartbeats, and a limit on how far an order may be from the market.
+These are acceptable for a demo. For a real system, the first steps would be login, a rate limit per client, protocol heartbeats, and a limit on how far an order may be from the market.
 
 ## If you find a problem
 

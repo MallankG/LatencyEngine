@@ -163,7 +163,7 @@ It is easy to read about the techniques: lock-free queues, cache-friendly data, 
 
 | ID | Requirement |
 |---|---|
-| FR-30 | Optionally write every command to a journal before it is processed. When the journal is full, refuse all further commands |
+| FR-30 | Optionally write every command to a journal before anyone sees its result. Keep room for one cancel per possible resting order. When only that room is left, refuse new orders and changes but still accept cancels |
 | FR-31 | Replay a journal and print a hash of the final book. It must equal the hash of the live exchange |
 | FR-32 | Refuse a journal file that is damaged in the header, cut short, or from another version. Never overwrite an existing one |
 | FR-33 | Generate a synthetic ITCH file, and replay any uncompressed ITCH 5.0 file in Nasdaq's format (2-byte length before each message) |
@@ -269,19 +269,19 @@ A header page of 4,096 bytes, then one 48-byte `Command` after another. The head
 | F7 | A packet is broken | It has no effect. It is counted |
 | F8 | The feed goes silent | After one second (default) the trader pulls its quotes |
 | F9 | A client closes its connection | All its orders are cancelled. Other clients see this on the feed |
-| F10 | A client's machine disappears without closing | **Not handled.** The exchange notices only when the kernel reports an error. Orders stay in the book until then |
+| F10 | A client's machine disappears without closing | TCP keep-alive notices after a few seconds of silence and closes the connection. Then as F9 |
 | F11 | A client sends garbage | It is disconnected. Then as F9 |
 | F12 | A client does not read its reports | When its buffer is full, it is disconnected. Then as F9 |
-| F13 | Clients send faster than matching can work | Commands wait in the queue, then in TCP buffers. Latency goes up. Nothing is lost |
+| F13 | Clients send faster than matching can work | Commands wait in the queue, then in TCP buffers. Clients take turns, so one busy client cannot shut out the others. Latency goes up. Nothing is lost |
 | F14 | One order causes more events than the event queue can hold | The rest waits in the backlog. No new command starts until it is empty |
 | F15 | The order pool is full | New orders get `BookFull`. Cancels still work |
-| F16 | The journal is full | Every command gets `JournalFull`, and that includes cancels. A message is printed. A person must act |
+| F16 | The journal is full | New orders and changes get `JournalFull`. Cancels still work, including cancel-on-disconnect. A message is printed. A person must act |
 | F17 | The disk is full at startup | The exchange refuses to start |
 | F18 | The exchange process crashes | The journal keeps every command that was appended. Replay shows the exact last state. A new exchange starts with **empty** books and needs a new journal file |
 | F19 | The machine loses power | The newest commands may be lost, and the end of the journal cannot be trusted |
 | F20 | The trader loses its order connection | It sets the kill switch and stops. Its last fills may be unknown, so its position is uncertain |
 | F21 | A fill and a replace or cancel cross each other | The trader gets the fill first, then the reject. It keeps the right position and the right count of open shares |
-| F22 | The trader's book has no room left | It counts the lost adds. **The books are then wrong and the trader does not stop.** `le_itch_replay` prints a warning, but `le_trader` does not. Choose a large enough `--max-orders` |
+| F22 | The trader's book has no room left, or the feed contradicts it | The trader sets the kill switch, cancels its quotes and `le_trader` prints why. It does not start again by itself |
 
 ## 9. Latency budget
 
@@ -363,7 +363,7 @@ A name like `Matching.*` means all tests in that group.
 | FR-27 | `Risk.KillSwitch`, `TraderScript.KillSwitchCancelsAndStaysOff` |
 | FR-28 | `TraderScript.GapPullsQuotesAndRecoveryBringsThemBack`, `TraderScript.SilentFeedPullsQuotes`, `TraderScript.LostConnectionStopsQuoting` |
 | FR-29 | `TraderScript.FillRacesWithReplace`, `TraderScript.PartialFillThenReplaceSucceeds`, `TraderScript.FillRacesWithCancel` |
-| FR-30 | `Journal.FullIsReportedAndNothingIsOverwritten`, `System.FullJournalStopsTrading` |
+| FR-30 | `Journal.FullIsReportedAndNothingIsOverwritten`, `System.FullJournalStillAllowsCancels` |
 | FR-31, NFR-3 | `Journal.ReplayRebuildsTheSameState`, `MatchingState.HashIsRepeatableAndNoticesEveryDifference`, `System.ThreadedStartStop`, `scripts/demo.sh` |
 | FR-32 | `Journal.TruncatedFilesAreRefused`, `Journal.EveryCorruptHeaderFieldIsNoticed`, `Journal.NeverOverwritesAnExistingFile` |
 | FR-33 | By hand: `le_itch_gen`, then `le_itch_replay`. "Unreadable", "unknown order" and "inconsistent" must all be 0 |
@@ -426,7 +426,7 @@ We assume a trusted network, a clock that is good enough for time stamps (matchi
 |---|---|---|
 | **Warm restart**: load the journal into a new exchange | Recovery, IDs that survive a restart | Medium |
 | **Snapshot channel**: send full books from time to time | Joining a stream late, joining two streams at the right place | Medium |
-| **Per-client rate limit and heartbeats** | Fairness, noticing dead connections (closes F10) | Small |
+| **Per-client rate limit and protocol heartbeats** | Protection against flooding, noticing a frozen program (keep-alive only notices a dead machine) | Small |
 | **Kernel bypass** for receiving UDP: `AF_XDP` first, then DPDK or `ef_vi` | What the kernel does for us, and what it costs | Large |
 | **Sharding**: several matching threads, split by symbol | Scaling without locks, merging feeds | Medium |
 | **Replication** of the journal to a second machine | Agreement between machines, fail-over | Large |

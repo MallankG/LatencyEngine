@@ -8,8 +8,10 @@
 //
 // The matching thread makes no system calls on its normal path. Exceptions: the
 // first order on one side of a stock maps that side's price table, and touching
-// a page for the first time (table, journal) can fault into the kernel. Everything is also callable step by step (io_poll / match_poll)
-// from a single thread, which is how the tests get repeatable runs.
+// a page for the first time (table, journal) can fault into the kernel.
+//
+// Everything is also callable step by step (io_poll / match_poll) from a single
+// thread, which is how the tests get repeatable runs.
 #include <sys/epoll.h>
 
 #include <atomic>
