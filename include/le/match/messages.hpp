@@ -1,0 +1,80 @@
+#pragma once
+// Input (Command) and output (Event) of the matching engine. Both are plain
+// fixed-size structs, so they can go through queues and journals by memcpy.
+#include <type_traits>
+
+#include "le/common/types.hpp"
+
+namespace le {
+
+enum class CmdType : std::uint8_t { New = 1, Cancel = 2, Replace = 3 };
+enum class OrdType : std::uint8_t {
+    Limit = 0,     // match what you can, rest the remainder
+    Ioc = 1,       // immediate-or-cancel: match, cancel the remainder
+    Fok = 2,       // fill-or-kill: fill completely or do nothing
+    PostOnly = 3,  // reject if it would trade immediately
+    Market = 4,    // any price, never rests
+};
+
+struct Command {
+    std::uint64_t token = 0;     // chosen by the client, echoed back
+    OrderId order_id = 0;        // Cancel / Replace: the target
+    std::uint64_t ts = 0;        // ns since midnight, stamped at the gateway
+    OwnerId owner = 0;
+    Qty qty = 0;                 // New: size. Replace: new REMAINING size
+    Price price = 0;
+    SymbolId symbol = 0;         // New only
+    CmdType type = CmdType::New;
+    Side side = Side::Buy;       // New only
+    OrdType ord = OrdType::Limit;
+    std::uint8_t reserved[7] = {};
+};
+static_assert(sizeof(Command) == 48 && std::is_trivially_copyable_v<Command>);
+
+enum class EventType : std::uint8_t {
+    Accepted = 1,  // new order is valid; id assigned
+    Rejected = 2,  // command refused; nothing changed
+    Trade = 3,     // maker (resting) and taker (incoming) traded
+    Rested = 4,    // order joined the book with `qty`
+    Canceled = 5,  // `qty` shares cancelled; on_book says if it was resting
+    Reduced = 6,   // in-place size cut, priority kept
+    Replaced = 7,  // order_id left the book, reborn as other_id at the back
+};
+enum class Reason : std::uint8_t {
+    None = 0,
+    BadSymbol, BadQty, BadPrice, BadType, UnknownOrder, WouldCross, NoLiquidity,
+    SelfTrade, BookFull, UserRequest, IocRemainder,
+};
+
+struct Event {
+    OrderId order_id = 0;        // Trade: the MAKER order
+    OrderId other_id = 0;        // Trade: the TAKER order. Replaced: the new id
+    std::uint64_t token = 0;     // from the command that caused this event
+    std::uint64_t ts = 0;        // copied from the command
+    OwnerId owner = 0;           // Trade: maker's owner
+    OwnerId other_owner = 0;     // Trade: taker's owner
+    Price price = 0;
+    Qty qty = 0;                 // Trade: traded. Canceled/Reduced: removed. Else: size
+    Qty leaves = 0;              // Trade: maker's remaining. Reduced: remaining
+    Qty other_leaves = 0;        // Trade: taker's remaining
+    SymbolId symbol = 0;
+    EventType type = EventType::Accepted;
+    Side side = Side::Buy;       // side of order_id
+    Reason reason = Reason::None;
+    std::uint8_t on_book = 0;    // Canceled: was it resting?
+    std::uint8_t reserved[2] = {};
+};
+static_assert(sizeof(Event) == 64 && std::is_trivially_copyable_v<Event>);
+
+// Shared by the engine and the reference engine so both reject identically.
+constexpr Reason validate_new(const Command& c, std::size_t n_symbols) noexcept {
+    if (c.symbol >= n_symbols) return Reason::BadSymbol;
+    if (c.ord > OrdType::Market || c.side > Side::Sell) return Reason::BadType;
+    if (c.qty == 0 || c.qty > kMaxOrderQty) return Reason::BadQty;
+    if (c.ord != OrdType::Market &&
+        (c.price <= 0 || c.price > kMaxPrice || c.price % kPennyTick != 0))
+        return Reason::BadPrice;
+    return Reason::None;
+}
+
+}  // namespace le
