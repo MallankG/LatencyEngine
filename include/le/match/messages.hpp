@@ -7,7 +7,16 @@
 
 namespace le {
 
-enum class CmdType : std::uint8_t { New = 1, Cancel = 2, Replace = 3 };
+enum class CmdType : std::uint8_t {
+    New = 1,
+    Cancel = 2,
+    Replace = 3,
+    // Market operator only (owner must be kOperator). Both use only `symbol`.
+    StartAuction = 4,  // stop matching this stock and only collect orders
+    Uncross = 5,       // trade at one price, then go back to normal matching
+};
+// Owner id of the exchange itself. The gateway never gives it to a client.
+inline constexpr OwnerId kOperator = 0;
 enum class OrdType : std::uint8_t {
     Limit = 0,     // match what you can, rest the remainder
     Ioc = 1,       // immediate-or-cancel: match, cancel the remainder
@@ -27,7 +36,8 @@ struct Command {
     CmdType type = CmdType::New;
     Side side = Side::Buy;       // New only
     OrdType ord = OrdType::Limit;
-    std::uint8_t reserved[7] = {};
+    std::uint8_t reserved[3] = {};
+    Qty display = 0;             // New limit: 0 = show everything, else iceberg tip size
 };
 static_assert(sizeof(Command) == 48 && std::is_trivially_copyable_v<Command>);
 
@@ -39,11 +49,18 @@ enum class EventType : std::uint8_t {
     Canceled = 5,  // `qty` shares cancelled; on_book says if it was resting
     Reduced = 6,   // in-place size cut, priority kept
     Replaced = 7,  // order_id left the book, reborn as other_id at the back
+    // An iceberg's visible part was used up (Trade with leaves 0 came before).
+    // The next part joins the back of the queue as other_id. qty = now visible,
+    // leaves = visible + hidden.
+    Replenished = 8,
+    AuctionStarted = 9,
+    Uncrossed = 10,  // price and qty of the auction; qty 0 = nothing could trade
 };
 enum class Reason : std::uint8_t {
     None = 0,
     BadSymbol, BadQty, BadPrice, BadType, UnknownOrder, WouldCross, NoLiquidity,
     SelfTrade, BookFull, UserRequest, IocRemainder,
+    BadDisplay, AuctionOnly, NotAllowed,
 };
 
 struct Event {
@@ -62,7 +79,8 @@ struct Event {
     Side side = Side::Buy;       // side of order_id
     Reason reason = Reason::None;
     std::uint8_t on_book = 0;    // Canceled: was it resting?
-    std::uint8_t reserved[2] = {};
+    std::uint8_t auction = 0;    // Trade: 1 = part of an uncross
+    std::uint8_t reserved = 0;
 };
 static_assert(sizeof(Event) == 64 && std::is_trivially_copyable_v<Event>);
 

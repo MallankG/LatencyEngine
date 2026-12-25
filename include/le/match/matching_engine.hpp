@@ -23,6 +23,8 @@ public:
             case CmdType::New: return on_new(c, emit);
             case CmdType::Cancel: return on_cancel(c, emit);
             case CmdType::Replace: return on_replace(c, emit);
+            case CmdType::StartAuction:
+            case CmdType::Uncross: break;  // not supported yet
         }
         reject(c, Reason::BadType, emit);
     }

@@ -77,7 +77,8 @@ inline const char* reason_name(Reason r) noexcept {
     if (r == kJournalFull) return "JournalFull";
     static constexpr const char* names[] = {
         "None",       "BadSymbol",   "BadQty",    "BadPrice", "BadType",     "UnknownOrder",
-        "WouldCross", "NoLiquidity", "SelfTrade", "BookFull", "UserRequest", "IocRemainder"};
+        "WouldCross", "NoLiquidity", "SelfTrade", "BookFull", "UserRequest", "IocRemainder",
+        "BadDisplay", "AuctionOnly", "NotAllowed"};
     const auto i = static_cast<std::size_t>(r);
     return i < std::size(names) ? names[i] : "?";
 }
