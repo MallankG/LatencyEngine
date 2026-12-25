@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { Golden, ReplayState, Reply, Request, SimCall, SimState } from './types'
+import type { Golden, Opening, ReplayState, Reply, Request, SimCall, SimState } from './types'
 
 export function useEngine() {
   const worker = useRef<Worker | null>(null)
   const [sim, setSim] = useState<SimState | null>(null)
   const [replay, setReplay] = useState<ReplayState | null>(null)
   const [golden, setGolden] = useState<Golden | null>(null)
+  const [opening, setOpening] = useState<Opening | null>(null)
   const [fileError, setFileError] = useState('')
   const [broken, setBroken] = useState('')
 
@@ -16,7 +17,12 @@ export function useEngine() {
       if (r.kind === 'sim') setSim(r.state)
       else if (r.kind === 'replay') setReplay(r.state)
       else if (r.kind === 'golden') setGolden(r.result)
-      else if (r.kind === 'file-error') setFileError(r.text)
+      else if (r.kind === 'opening') setOpening(r.progress)
+      else if (r.kind === 'opened') setOpening(null)
+      else if (r.kind === 'file-error') {
+        setOpening(null)
+        setFileError(r.text)
+      }
       else setBroken(r.text)
     }
     w.onerror = (e) => setBroken(e.message || 'The engine could not be loaded.')
@@ -27,12 +33,11 @@ export function useEngine() {
   const send = useCallback((r: Request) => {
     if (r.kind === 'open') {
       setFileError('')
-      worker.current?.postMessage(r, [r.data])
-    } else {
-      worker.current?.postMessage(r)
+      setOpening({ share: 0, time: 0 })
     }
+    worker.current?.postMessage(r)
   }, [])
   const act = useCallback((...call: SimCall) => send({ kind: 'sim', call }), [send])
-  return { sim, replay, golden, fileError, broken, send, act }
+  return { sim, replay, golden, opening, fileError, broken, send, act }
 }
 export type Engine = ReturnType<typeof useEngine>

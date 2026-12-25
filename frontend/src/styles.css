@@ -69,6 +69,12 @@ button[aria-pressed='true'], .strong { background: var(--ink); color: var(--page
 .stock { display: flex; align-items: baseline; gap: 10px; }
 .big { font-size: 1.75rem; font-weight: 700; font-stretch: 90%; font-variant-numeric: tabular-nums; line-height: 1.2; }
 .banner { padding: 10px 14px; margin-bottom: 16px; border: 1px solid var(--edge); border-radius: 5px; background: var(--panel); }
+.source { margin-bottom: 16px; }
+.open-day { max-width: 720px; }
+.steps { margin: 0; padding-left: 20px; display: grid; gap: 16px; }
+.next { margin: 12px 0 0; }
+.command { display: block; margin: 8px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 5px; overflow-wrap: anywhere; user-select: all; }
+progress { width: 100%; accent-color: var(--ink); }
 .player { padding-block: 12px; border-block: 1px solid var(--line); }
 .time { flex: 1 1 260px; font-variant-numeric: tabular-nums; }
 input[type='range'] { display: block; width: 100%; height: 32px; margin: 0; accent-color: var(--ink); cursor: pointer; }

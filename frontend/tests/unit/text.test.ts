@@ -1,6 +1,6 @@
 import { describe as group, expect, it } from 'vitest'
 import type { Note } from '../../src/engine/types'
-import { clock, describe, dollars, middle, parsePrice, parseShares, price, profit, shares } from '../../src/format'
+import { clock, dayOfFile, describe, dollars, middle, parsePrice, parseShares, parseStocks, price, profit, shares } from '../../src/format'
 import { ticks } from '../../src/parts/chartMath'
 
 group('numbers', () => {
@@ -20,6 +20,13 @@ group('numbers', () => {
     for (const bad of ['', '0', '-1', '1.234', '1e3', 'abc', '999999']) expect(parsePrice(bad)).toBeNull()
     expect(parseShares('1000000')).toBe(1_000_000)
     for (const bad of ['', '0', '1.5', '1000001', '-3']) expect(parseShares(bad)).toBeNull()
+  })
+  it('reads tickers and the day of a file', () => {
+    expect(parseStocks(' aapl, msft AAPL')).toBe('AAPL,MSFT')
+    for (const bad of ['', 'A,B,C,D,E,F', 'AAPL;MSFT', '123']) expect(parseStocks(bad)).toBeNull()
+    expect(dayOfFile('S121825-v50.txt.gz')).toBe('18 December 2025')
+    expect(dayOfFile('12302019.NASDAQ_ITCH50.gz')).toBe('30 December 2019')
+    for (const bad of ['small.itch', '99992019.gz', '1230201999.gz', '02302019.gz']) expect(dayOfFile(bad)).toBe('')
   })
   it('counts profit at the middle price', () => {
     expect(profit(-100 * 990_000, 100, 1_000_000)).toBe(1_000_000)

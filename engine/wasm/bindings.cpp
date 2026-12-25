@@ -10,6 +10,7 @@
 #include "le/demo/golden.hpp"
 #include "le/demo/replay.hpp"
 #include "le/demo/simulator.hpp"
+#include "le/itch/cut.hpp"
 
 using namespace le;
 using namespace le::demo;
@@ -18,6 +19,8 @@ namespace {
 
 std::unique_ptr<Simulator> sim;
 std::unique_ptr<Replay> rep;
+std::unique_ptr<itch::Cutter> cutter;
+std::vector<std::uint8_t> kept;  // what the cutter has copied so far
 std::string text;  // the last answer; valid until the next call
 
 constexpr int kLevels = 14;
@@ -291,6 +294,46 @@ EMSCRIPTEN_KEEPALIVE const char* rep_state(int locate) {
     }
     text += "}}";
     return text.c_str();
+}
+
+// Copies stocks out of a big day file that comes in pieces.
+EMSCRIPTEN_KEEPALIVE void cut_new(const char* stocks, double until_seconds) {
+    std::vector<std::string> names(1);
+    for (const char* c = stocks; *c; ++c) {
+        if (*c == ',') names.emplace_back();
+        else names.back() += *c;
+    }
+    kept = {};
+    cutter = std::make_unique<itch::Cutter>(
+        std::move(names), static_cast<std::uint64_t>(std::max(until_seconds, 0.0) * 1e9));
+}
+EMSCRIPTEN_KEEPALIVE const char* cut_push(const std::uint8_t* data, std::size_t size) {
+    bool more = false;
+    const char* wrong = "";
+    try {
+        more = cutter->push(data, size, [](const std::uint8_t* b, std::size_t n) {
+            kept.insert(kept.end(), b, b + n);
+        });
+    } catch (const std::bad_alloc&) {
+        wrong = "too much data for the browser, choose fewer stocks";
+    } catch (const std::exception& e) {
+        wrong = e.what();
+    }
+    text = "{";
+    field("more", more);
+    field("time", seconds(cutter->now()));
+    field("found", cutter->result().found.size());
+    field("size", kept.size());
+    key("wrong");
+    text += '"';
+    text += wrong;
+    text += "\"}";
+    return text.c_str();
+}
+EMSCRIPTEN_KEEPALIVE const std::uint8_t* cut_data() { return kept.data(); }
+EMSCRIPTEN_KEEPALIVE void cut_free() {
+    cutter.reset();
+    kept = {};
 }
 
 // The same run as DemoGolden in tests/test_demo.cpp, and what it must give.

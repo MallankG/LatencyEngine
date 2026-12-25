@@ -66,7 +66,7 @@ export interface ReplayState extends Market {
   speed: number
   locate: number // the stock shown
   jump: number // `no` of the last seek that is done
-  file: string // empty: the made-up day
+  file: string // empty: the demo day
 }
 export interface Golden {
   engine: string; day: string; cash: number
@@ -86,12 +86,15 @@ export type SimCall =
   | ['sim_maker', number]
   | ['sim_rate', number]
 
+export type Source = 'demo' | 'nasdaq'
+export interface Opening { share: number; time: number } // share: how much of the file is read, 0 to 1
+
 export type Request =
   | { kind: 'show'; what: 'sim' | 'replay' | 'none' }
   | { kind: 'pause'; paused: boolean }
   | { kind: 'sim'; call: SimCall }
-  | { kind: 'open'; name: string; data: ArrayBuffer }
-  | { kind: 'made-up' }
+  | { kind: 'open'; file: File; stocks: string }
+  | { kind: 'source'; what: Source }
   | { kind: 'play'; playing: boolean }
   | { kind: 'speed'; speed: number }
   | { kind: 'seek'; time: number; no?: number }
@@ -102,5 +105,7 @@ export type Reply =
   | { kind: 'sim'; state: SimState }
   | { kind: 'replay'; state: ReplayState }
   | { kind: 'golden'; result: Golden }
+  | { kind: 'opening'; progress: Opening }
+  | { kind: 'opened' }
   | { kind: 'file-error'; text: string }
   | { kind: 'broken'; text: string }

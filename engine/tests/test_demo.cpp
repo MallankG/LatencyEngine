@@ -308,6 +308,32 @@ TEST(ItchCut, KeepsOnlyTheChosenStocksAndTheirBooks) {
     EXPECT_THROW(itch::cut(junk, none, {"BOLT"}, t), std::runtime_error);
 }
 
+TEST(ItchCut, PiecesOfAnySizeGiveTheSameResult) {
+    auto day = make_day(4, 1);
+    day.resize(200'000);
+    const auto run = [&](auto next_size) {
+        itch::Cutter c({"ACME", "CRUX"}, ~0ULL);
+        std::vector<std::uint8_t> out;
+        for (std::size_t at = 0; at < day.size();) {
+            const std::size_t n = std::min<std::size_t>(next_size(), day.size() - at);
+            // An own copy, so that a read past the piece is noticed.
+            const std::vector<std::uint8_t> piece(day.data() + at, day.data() + at + n);
+            EXPECT_TRUE(c.push(piece.data(), n, [&](const std::uint8_t* b, std::size_t k) {
+                out.insert(out.end(), b, b + k);
+            }));
+            at += n;
+        }
+        EXPECT_EQ(c.result().found.size(), 2U);
+        EXPECT_EQ(c.result().bytes, out.size());
+        return out;
+    };
+    const auto whole = run([&] { return day.size(); });
+    EXPECT_GT(whole.size(), 50'000U);
+    EXPECT_EQ(run([] { return 1; }), whole);
+    std::mt19937_64 rng(4);
+    EXPECT_EQ(run([&] { return 1 + rng() % 90; }), whole);
+}
+
 // The same numbers must come out of the browser build. See frontend/tests.
 TEST(DemoGolden, SameResultEverywhere) {
     const Golden g = golden_run();

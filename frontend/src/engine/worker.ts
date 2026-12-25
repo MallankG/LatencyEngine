@@ -43,21 +43,95 @@ function startReplay() {
   haveReplay = true
   playing = true
 }
-function madeUp() {
+function demoDay() {
   ask('rep_make', 2026)
   file = ''
   startReplay()
 }
 
-function open(name: string, data: ArrayBuffer) {
+// Real days. The bytes stay here, so that the visitor can switch back to them.
+const SMALL = 300 * 1024 * 1024
+const PIECE = 1 << 20
+const UNTIL = 9.75 * 3600
+let day: { name: string; data: Uint8Array } | undefined
+let job = 0 // a newer file stops the reading of an older one
+
+function loadDay(name: string, data: Uint8Array) {
   const at = engine._malloc(data.byteLength)
-  if (at === 0) return post({ kind: 'file-error', text: 'This file is too big for the browser. Cut out fewer stocks.' })
-  engine.HEAPU8.set(new Uint8Array(data), at)
+  if (at === 0) throw new Error('too much data for the browser, choose fewer stocks')
+  engine.HEAPU8.set(data, at)
   const wrong = ask('rep_load', at, data.byteLength)
   engine._free(at)
-  if (wrong) return post({ kind: 'file-error', text: `Could not open ${name}: ${wrong}.` })
+  if (wrong) throw new Error(wrong)
+  day = { name, data }
   file = name
   startReplay()
+}
+
+// Reads a whole market's day until 9:45 and keeps only a few stocks.
+async function cutDay(f: File, packed: boolean, stocks: string, mine: number): Promise<Uint8Array> {
+  let read = 0
+  const counted = f.stream().pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+    transform(piece, out) {
+      read += piece.byteLength
+      out.enqueue(piece)
+    },
+  }))
+  const reader = (packed
+    ? counted.pipeThrough(new DecompressionStream('gzip') as ReadableWritablePair<Uint8Array, Uint8Array>)
+    : counted).getReader()
+  const at = engine._malloc(PIECE)
+  let state = { more: true, time: 0, found: 0, size: 0, wrong: '' }
+  let told = 0
+  call('cut_new', stocks, UNTIL)
+  try {
+    while (state.more && !state.wrong) {
+      let next
+      try {
+        next = await reader.read()
+      } catch (e) {
+        // The visitor may have downloaded only the first part of the file.
+        if (state.time === 0) throw new Error('it is damaged', { cause: e })
+        break
+      }
+      if (mine !== job) return new Uint8Array()
+      if (next.done) break
+      for (let i = 0; i < next.value.byteLength && state.more && !state.wrong; i += PIECE) {
+        const piece = next.value.subarray(i, i + PIECE)
+        engine.HEAPU8.set(piece, at)
+        state = JSON.parse(ask('cut_push', at, piece.byteLength))
+      }
+      if (performance.now() - told > 200) {
+        told = performance.now()
+        post({ kind: 'opening', progress: { share: read / f.size, time: state.time } })
+      }
+    }
+    if (state.wrong) throw new Error(state.wrong)
+    if (state.found === 0) throw new Error(`none of these stocks is in it: ${stocks.split(',').join(', ')}`)
+    const from = engine.ccall('cut_data', 'number', [], [])
+    return engine.HEAPU8.slice(from, from + state.size)
+  } finally {
+    void reader.cancel().catch(() => {})
+    if (mine === job) call('cut_free')
+    engine._free(at)
+  }
+}
+
+async function open(f: File, stocks: string) {
+  const mine = ++job
+  try {
+    const head = new Uint8Array(await f.slice(0, 2).arrayBuffer())
+    const packed = head[0] === 0x1f && head[1] === 0x8b
+    const data = packed || f.size > SMALL
+      ? await cutDay(f, packed, stocks, mine)
+      : new Uint8Array(await f.arrayBuffer())
+    if (mine !== job) return
+    loadDay(f.name, data)
+    post({ kind: 'opened' })
+    frame(false)
+  } catch (e) {
+    if (mine === job) post({ kind: 'file-error', text: `Could not open ${f.name}: ${e instanceof Error ? e.message : String(e)}.` })
+  }
 }
 
 function handle(r: Request) {
@@ -68,12 +142,15 @@ function handle(r: Request) {
         call('sim_new', Date.now() % 1_000_000)
         haveSim = true
       }
-      if (shown === 'replay' && !haveReplay) madeUp()
+      if (shown === 'replay' && !haveReplay) demoDay()
       break
     case 'pause': paused = r.paused; break
     case 'sim': call(r.call[0], ...r.call.slice(1)); break
-    case 'open': open(r.name, r.data); break
-    case 'made-up': madeUp(); break
+    case 'open': void open(r.file, r.stocks); break
+    case 'source':
+      if (r.what === 'demo' && file) demoDay()
+      if (r.what === 'nasdaq' && day && !file) loadDay(day.name, day.data)
+      break
     case 'play':
       if (r.playing && clock >= limits[1]) clock = limits[0]
       playing = r.playing

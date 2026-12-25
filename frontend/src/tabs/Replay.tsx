@@ -1,17 +1,18 @@
 import { useState } from 'react'
 import type { Engine } from '../engine/useEngine'
-import { clock, count, dollars, middle, price, profit, shares } from '../format'
+import { clock, count, dayOfFile, dollars, middle, price, profit, shares } from '../format'
 import { Book } from '../parts/Book'
 import { Chart } from '../parts/Chart'
 import { Panel } from '../parts/Panel'
+import { OpenDay } from '../parts/OpenDay'
+import type { Source } from '../engine/types'
 import { Trades } from '../parts/Trades'
 
-const MAX_FILE = 300 * 1024 * 1024
 const OPEN = 9.5 * 3600
 
 export function Replay({ engine }: { engine: Engine }) {
-  const { replay: r, send, fileError } = engine
-  const [tooBig, setTooBig] = useState('')
+  const { replay: r, send } = engine
+  const [chosen, setChosen] = useState<Source | null>(null)
   // Show the wanted time until the worker says that this jump is done. Else an
   // older state can move the slider back between the browser's "input" and
   // "change" events, and the second event would undo the jump.
@@ -19,18 +20,33 @@ export function Replay({ engine }: { engine: Engine }) {
   if (!r) return <p className="empty loading">Preparing the day…</p>
 
   const m = r.maker
-  const open = async (f: File | undefined) => {
-    if (!f) return
-    if (f.size > MAX_FILE) return setTooBig('This file is over 300 MB. Cut out fewer stocks.')
-    setTooBig('')
-    send({ kind: 'open', name: f.name, data: await f.arrayBuffer() })
+  const source: Source = chosen ?? (r.file ? 'nasdaq' : 'demo')
+  const choose = (what: Source) => {
+    setChosen(what)
+    send({ kind: 'source', what })
   }
+  const switcher = (
+    <div className="buttons source" role="group" aria-label="Data">
+      <button aria-pressed={source === 'demo'} onClick={() => choose('demo')}>Demo data</button>
+      <button aria-pressed={source === 'nasdaq'} onClick={() => choose('nasdaq')}>Past Nasdaq day</button>
+    </div>
+  )
+  if (source === 'nasdaq' && !r.file)
+    return (
+      <>
+        {switcher}
+        <p className="banner"><b>Real market data of a past day, not live.</b> You download the day from Nasdaq, and this page plays it.</p>
+        <div className="open-day"><Panel title="Open a Nasdaq day"><OpenDay engine={engine} /></Panel></div>
+      </>
+    )
+  const date = dayOfFile(r.file)
   const hasOpening = r.start < OPEN && r.end > OPEN
   return (
     <>
+      {switcher}
       <p className="banner">
         {r.file
-          ? <><b>Replay of your file {r.file}, not live.</b> It stays on your computer: this page does not send it anywhere.</>
+          ? <><b>{date ? `Nasdaq, ${date}. Past data, not live.` : 'Past data, not live.'}</b> Your file {r.file} stays on your computer: this page does not send it anywhere.</>
           : <><b>Made-up data, not real prices.</b> Three invented companies, written in the same file format Nasdaq uses.</>}
       </p>
 
@@ -87,14 +103,7 @@ export function Replay({ engine }: { engine: Engine }) {
             </dl>
             <p className="help">Only an estimate. The past cannot react to our orders, so a trade counts only when the market went past our price. Fees are left out.</p>
           </Panel>
-          <Panel title="Play a real day">
-            <p>Nasdaq offers sample days for download. Cut a few stocks out with the tool <code>le_itch_cut</code> and open the result here.</p>
-            <label className="file">Open a file
-              <input type="file" onChange={(e) => { void open(e.target.files?.[0]); e.target.value = '' }} />
-            </label>
-            {r.file && <button onClick={() => send({ kind: 'made-up' })}>Back to the made-up day</button>}
-            {(tooBig || fileError) && <p className="error" role="alert">{tooBig || fileError}</p>}
-          </Panel>
+          {r.file && <Panel title="Open another day"><OpenDay engine={engine} /></Panel>}
         </div>
       </div>
     </>

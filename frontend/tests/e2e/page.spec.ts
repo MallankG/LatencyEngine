@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { packedDay } from '../day'
 
 const panel = (page: Page, name: string) => page.getByRole('region', { name, exact: true })
 const fact = (page: Page, box: string, name: string | RegExp) =>
@@ -90,7 +91,7 @@ test('auction', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Start collecting orders' })).toBeVisible()
 })
 
-test('replay: play, pause, jump, other stock, wrong file', async ({ page }) => {
+test('replay: play, pause, jump, other stock', async ({ page }) => {
   await page.goto('/#nasdaq')
   await expect(page.getByText('Made-up data, not real prices.')).toBeVisible()
   await page.getByRole('button', { name: '1x', exact: true }).click()
@@ -106,9 +107,42 @@ test('replay: play, pause, jump, other stock, wrong file', async ({ page }) => {
   await page.getByRole('button', { name: 'BOLT' }).click()
   await expect(page.getByRole('button', { name: 'BOLT' })).toHaveAttribute('aria-pressed', 'true')
   await expect.poll(async () => Number(await page.locator('.big').textContent())).toBeLessThan(80)
-  await page.getByLabel('Open a file').setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from('not a market') })
-  await expect(page.getByRole('alert')).toHaveText('Could not open photo.png: not an ITCH 5.0 file.')
+})
+
+test('past Nasdaq day: wrong files, a packed file, and back to the demo', async ({ page }) => {
+  await page.goto('/#nasdaq')
+  const demo = page.getByRole('button', { name: 'Demo data' })
+  const real = page.getByRole('button', { name: 'Past Nasdaq day' })
+  await expect(demo).toHaveAttribute('aria-pressed', 'true')
+  await real.click()
+  await expect(page.getByText('Real market data of a past day, not live.')).toBeVisible()
+
+  const file = page.getByLabel('Open the file')
+  const wrong = page.getByRole('alert')
+  await file.setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from('not a market') })
+  await expect(wrong).toHaveText('Could not open photo.png: not an ITCH 5.0 file.')
+  await file.setInputFiles({ name: 'bad.gz', mimeType: 'application/gzip', buffer: Buffer.from([0x1f, 0x8b, 1, 2, 3]) })
+  await expect(wrong).toHaveText('Could not open bad.gz: it is damaged.')
+
+  const day = { name: 'S121825-v50.txt.gz', mimeType: 'application/gzip', buffer: packedDay() }
+  await page.getByLabel('Choose up to 5 stocks').fill('nope')
+  await file.setInputFiles(day)
+  await expect(wrong).toHaveText('Could not open S121825-v50.txt.gz: none of these stocks is in it: NOPE.')
+  await page.getByLabel('Choose up to 5 stocks').fill('one,two,three,four,five,six')
+  await expect(file).toBeDisabled()
+  await page.getByLabel('Choose up to 5 stocks').fill('aapl, msft')
+  await file.setInputFiles(day)
+
+  await expect(page.getByText('Nasdaq, 18 December 2025. Past data, not live.')).toBeVisible()
+  await expect(page.getByRole('group', { name: 'Stock' }).getByRole('button')).toHaveText(['AAPL', 'MSFT'])
+  await page.getByLabel('Time of day').fill(String(9.5 * 3600 + 1))
+  await page.getByRole('button', { name: 'MSFT' }).click()
+  await expect(panel(page, 'Order book')).toContainText('200.01')
+
+  await demo.click()
   await expect(page.getByText('Made-up data, not real prices.')).toBeVisible()
+  await real.click() // still there, without opening the file again
+  await expect(page.getByRole('button', { name: 'MSFT' })).toBeVisible()
 })
 
 test('chart can be read as a table and with the keyboard', async ({ page }) => {

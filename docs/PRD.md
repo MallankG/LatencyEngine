@@ -460,6 +460,7 @@ We assume a trusted network, a clock that is good enough for time stamps (matchi
 | WEB-4 | After loss and crashes, the trader's book equals the exchange's book | `DemoSimulator.ManyCrashesWithLoss` |
 | WEB-5 | Made-up data and estimates always say so on the screen | `frontend/tests/e2e` |
 | WEB-6 | It works on a phone, with a keyboard, in light and dark | `frontend/tests/e2e` runs as computer and as phone |
+| WEB-7 | The replay switches between demo data and a past Nasdaq day. It reads Nasdaq's packed files directly, also when only the first part was downloaded | `ItchCut.*` and `frontend/tests/e2e` |
 
 ## 15. Future work
 

@@ -68,7 +68,7 @@ It also replays a **full real Nasdaq trading day** (268.7 million messages, 8,90
 The same C++ also runs inside a web page, with no server behind it:
 
 - **Simulator:** trade against simulated traders, lose packets, crash the exchange, run an auction.
-- **Nasdaq replay:** plays a market data file message by message. It comes with a made-up day; you can open a file cut from a real one.
+- **Nasdaq replay:** plays a market data file message by message. Switch between demo data (a made-up day) and a past Nasdaq day, which you download from Nasdaq and open in the page. Not live.
 - **How it works:** a short tour, and a check that your browser gets exactly the same result as Linux.
 
 You need Node 22 or newer:
@@ -168,10 +168,10 @@ After a normal stop with Ctrl-C, check that the journal gives the same state twi
 ./build/apps/le_journal_replay --journal=day.journal
 ```
 
-**Play a real day in the web page.** Cut a few stocks out of a Nasdaq sample, then open the small file in the "Nasdaq replay" tab:
+**Play a real day in the web page.** The tab "Nasdaq replay", then "Past Nasdaq day", opens Nasdaq's `.gz` files as they are, and shows the download command. To play later than 9:45, cut a small file yourself and open that:
 
 ```bash
-gunzip -c 12302019.NASDAQ_ITCH50.gz | ./build/apps/le_itch_cut --stocks=AAPL,MSFT --until=10 --out=small.itch
+gunzip -c 12302019.NASDAQ_ITCH50.gz | ./build/apps/le_itch_cut --stocks=AAPL,MSFT --until=11 --out=small.itch
 ```
 
 **Build books from a market data file.** Make one, or use a real [Nasdaq sample](https://emi.nasdaq.com/ITCH/):
@@ -206,7 +206,7 @@ Each choice has a page with the other options, the costs, and when it would be w
 
 ## Testing
 
-277 C++ tests pass with GCC, with Clang, and under the memory checkers (ASan, UBSan) and the thread checker (TSan).
+278 C++ tests pass with GCC, with Clang, and under the memory checkers (ASan, UBSan) and the thread checker (TSan).
 
 | Kind | What it does |
 |---|---|

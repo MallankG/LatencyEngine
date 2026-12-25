@@ -23,7 +23,7 @@ Everything that has no socket and no thread is compiled as it is: engine, ITCH, 
 
 The page runs the C++ in a Web Worker, so drawing and matching do not wait for each other. State travels as JSON text, about 5 KB, 15 times a second.
 
-**Real data.** Nasdaq publishes sample days, but we found no terms that allow us to publish them again. So the page comes with a made-up day in the same format, made by the same engine, and says so. A visitor can cut stocks out of a real file with `le_itch_cut` and open the result. It never leaves the visitor's computer.
+**Real data.** Nasdaq publishes sample days, but we found no terms that allow us to publish them again. So the page comes with a made-up day in the same format, made by the same engine, and says so. The page cannot load the files from Nasdaq itself either: Nasdaq's server does not send the header that lets another website read them (CORS). So the visitor downloads a day and opens it. The page unpacks it piece by piece, keeps up to 5 stocks until 9:45 ([cut.hpp](../../../engine/include/le/itch/cut.hpp)) and then stops reading, so the first part of a file is enough. On our test machine it read 23.6 million messages of 30 December 2019 in about 3 seconds. Nothing leaves the visitor's computer.
 
 **Estimated trades.** Old orders cannot react to ours. So the market maker in the replay counts a fill only when the market traded at a price *worse* than its quote. That leaves out fills at exactly our price, which depend on the place in the queue.
 

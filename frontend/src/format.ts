@@ -18,6 +18,21 @@ export function clock(seconds: number, withSeconds = true) {
   return withSeconds ? `${text}:${two(s % 60)}` : text
 }
 
+// Nasdaq writes the day into the file name: S121825-v50.txt.gz, 12302019.NASDAQ_ITCH50.gz
+export function dayOfFile(name: string): string {
+  const m = /^S?(\d\d)(\d\d)(20\d\d|\d\d)(?!\d)/.exec(name)
+  if (!m) return ''
+  const year = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3])
+  const d = new Date(Date.UTC(year, Number(m[1]) - 1, Number(m[2])))
+  if (d.getUTCMonth() !== Number(m[1]) - 1) return ''
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+}
+// "aapl, msft" to "AAPL,MSFT". null: not a list of 1 to 5 tickers.
+export function parseStocks(text: string): string | null {
+  const names = [...new Set(text.toUpperCase().split(/[\s,]+/).filter(Boolean))]
+  return names.length >= 1 && names.length <= 5 && names.every((n) => /^[A-Z.]{1,8}$/.test(n)) ? names.join(',') : null
+}
+
 // Typed text to a price of the engine. null: not a price in whole cents.
 export function parsePrice(text: string): number | null {
   if (!/^\d{1,6}(\.\d{1,2})?$/.test(text.trim())) return null
