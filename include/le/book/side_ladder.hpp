@@ -84,8 +84,45 @@ public:
     // Shrink an order in place. It keeps its position in the queue.
     LE_INLINE void reduce(OrderPool& pool, OrderIdx i, std::int32_t key, Qty by) noexcept {
         pool[i].qty -= by;
+        level_at(key).qty -= by;
+    }
+
+    // Give an order a new size and send it to the back of its own level. Unlike
+    // remove + append the level never looks empty, so nothing else has to move.
+    LE_INLINE void requeue(OrderPool& pool, OrderIdx i, std::int32_t key, Qty qty) noexcept {
+        Level& l = level_at(key);
+        unlink(pool, l, i);
+        pool[i].qty = qty;
+        push_back(pool, l, i);
+    }
+
+    // The best level strictly worse than `key`, or nullptr. Updates `key`.
+    // For walking two sides at the same time, where for_each does not fit.
+    const Level* next_worse(std::int32_t& key) const noexcept {
         const std::uint64_t d = offset(key);
-        (LE_LIKELY(d < span_) ? hot_[to_index(d)] : find_cold(key)->level).qty -= by;
+        if (d < span_) {
+            const std::uint32_t idx = to_index(d);
+            unsigned w = idx / 64;
+            std::uint64_t b = words_[w] & ((1ULL << (idx % 64)) - 1);
+            if (b == 0) {
+                const std::uint64_t s = summary_ & ((1ULL << w) - 1);
+                if (s == 0) {
+                    if (cold_.empty()) return nullptr;
+                    key = cold_.back().key;
+                    return &cold_.back().level;
+                }
+                w = 63U - static_cast<unsigned>(std::countl_zero(s));
+                b = words_[w];
+            }
+            const std::uint32_t next = w * 64 + 63U - static_cast<unsigned>(std::countl_zero(b));
+            key = key_at(next);
+            return &hot_[next];
+        }
+        auto it = std::lower_bound(cold_.begin(), cold_.end(), key, worse);
+        if (it == cold_.begin()) return nullptr;
+        --it;
+        key = it->key;
+        return &it->level;
     }
 
     // Visit levels from best to worst: f(key, level) returns false to stop.
@@ -186,9 +223,13 @@ private:
         return prev == l.tail && sum == l.qty && sum > 0;
     }
 
+    static bool worse(const ColdLevel& c, std::int32_t key) noexcept { return c.key < key; }
     std::vector<ColdLevel>::iterator find_cold(std::int32_t key) noexcept {
-        return std::lower_bound(cold_.begin(), cold_.end(), key,
-                                [](const ColdLevel& c, std::int32_t k) { return c.key < k; });
+        return std::lower_bound(cold_.begin(), cold_.end(), key, worse);
+    }
+    LE_INLINE Level& level_at(std::int32_t key) noexcept {  // the level must exist
+        const std::uint64_t d = offset(key);
+        return LE_LIKELY(d < span_) ? hot_[to_index(d)] : find_cold(key)->level;
     }
     LE_COLD Level& cold_level(std::int32_t key) {
         auto it = find_cold(key);

@@ -31,6 +31,25 @@ protected:
     OrderId sell(OwnerId who, Qty qty, Price price, OrdType ord = OrdType::Limit) {
         return send(who, Side::Sell, qty, price, ord);
     }
+    // Shows only `display` shares of `qty` at a time.
+    OrderId iceberg(OwnerId who, Side side, Qty qty, Qty display, Price price) {
+        Command c;
+        c.owner = who;
+        c.side = side;
+        c.qty = qty;
+        c.display = display;
+        c.price = price;
+        run(c);
+        return events[0].type == EventType::Accepted ? events[0].order_id : 0;
+    }
+    void start_auction(OwnerId who = kOperator) { operate(CmdType::StartAuction, who); }
+    void uncross(OwnerId who = kOperator) { operate(CmdType::Uncross, who); }
+    void operate(CmdType type, OwnerId who) {
+        Command c;
+        c.type = type;
+        c.owner = who;
+        run(c);
+    }
     void cancel(OwnerId who, OrderId id) {
         Command c;
         c.type = CmdType::Cancel;
@@ -76,6 +95,26 @@ protected:
         EXPECT_EQ(events[i].qty, qty);
         EXPECT_EQ(events[i].price, price);
     }
+    // The iceberg `old_id` shows its next part. Returns the new id.
+    OrderId expect_replenished(std::size_t i, OrderId old_id, Qty visible, Qty total) const {
+        EXPECT_LT(i, events.size());
+        if (i >= events.size()) return 0;
+        const Event& e = events[i];
+        EXPECT_EQ(e.type, Replenished);
+        EXPECT_EQ(e.order_id, old_id);
+        EXPECT_NE(e.other_id, old_id);
+        EXPECT_EQ(e.qty, visible);
+        EXPECT_EQ(e.leaves, total);
+        return e.other_id;
+    }
+    void expect_uncrossed(Price price, Qty qty) const {
+        ASSERT_FALSE(events.empty());
+        EXPECT_EQ(events.back().type, Uncrossed);
+        EXPECT_EQ(events.back().price, price);
+        EXPECT_EQ(events.back().qty, qty);
+        EXPECT_FALSE(engine.in_auction(0));
+        EXPECT_TRUE(!bbo().two_sided() || bbo().bid < bbo().ask) << "still crossed";
+    }
     void expect_rejected(Reason why) const {
         ASSERT_EQ(events.size(), 1U);
         EXPECT_EQ(events[0].type, EventType::Rejected);
@@ -85,7 +124,8 @@ protected:
 
     static constexpr auto Accepted = EventType::Accepted, Trade = EventType::Trade,
                           Rested = EventType::Rested, Canceled = EventType::Canceled,
-                          Reduced = EventType::Reduced, Replaced = EventType::Replaced;
+                          Reduced = EventType::Reduced, Replaced = EventType::Replaced,
+                          Replenished = EventType::Replenished, Uncrossed = EventType::Uncrossed;
 
     MatchingEngine engine{2, 1000};
     std::vector<Event> events;  // what the last command produced
@@ -386,6 +426,334 @@ TEST_F(Matching, AnInvalidReplaceLeavesTheOrderAlone) {
     EXPECT_EQ(engine.state_hash(), before);
 }
 
+// --------------------------------------------------------------------- icebergs
+
+TEST_F(Matching, AnIcebergShowsOnlyItsTip) {
+    iceberg(kAlice, Side::Sell, 1000, 100, k100);
+    ASSERT_EQ(types(), (Types{Accepted, Rested}));
+    EXPECT_EQ(events[0].qty, 1000U);
+    EXPECT_EQ(events[1].qty, 100U);      // what the public sees
+    EXPECT_EQ(events[1].leaves, 1000U);  // what the owner has
+    EXPECT_EQ(bbo().ask_qty, 100U);
+}
+
+TEST_F(Matching, AUsedUpTipIsReplacedByTheNextOne) {
+    const OrderId id = iceberg(kAlice, Side::Sell, 250, 100, k100);
+    buy(kBob, 60, k100);
+    ASSERT_EQ(types(), (Types{Accepted, Trade}));
+    EXPECT_EQ(events[1].leaves, 40U);  // the tip is not refilled before it is empty
+    buy(kBob, 40, k100);
+    ASSERT_EQ(types(), (Types{Accepted, Trade, Replenished}));
+    EXPECT_EQ(events[1].leaves, 0U);
+    const OrderId second = expect_replenished(2, id, 100, 150);
+    buy(kBob, 100, k100);
+    const OrderId last = expect_replenished(2, second, 50, 50);
+    buy(kBob, 50, k100);
+    ASSERT_EQ(types(), (Types{Accepted, Trade}));  // nothing hidden is left
+    expect_trade(1, last, 50, k100);
+    EXPECT_EQ(engine.pool().live(), 0U);
+    cancel(kAlice, id);
+    expect_rejected(Reason::UnknownOrder);
+}
+
+TEST_F(Matching, HiddenSharesTradeAfterEverythingVisibleAtTheSamePrice) {
+    const OrderId ice = iceberg(kAlice, Side::Sell, 200, 100, k100);
+    const OrderId plain = sell(kBob, 100, k100);
+    const OrderId worse = sell(kBob, 100, k101);
+    buy(kCarol, 400, k101);
+    ASSERT_EQ(types(), (Types{Accepted, Trade, Replenished, Trade, Trade, Trade}));
+    expect_trade(1, ice, 100, k100);
+    const OrderId second = expect_replenished(2, ice, 100, 100);
+    expect_trade(3, plain, 100, k100);   // the new tip went behind it
+    expect_trade(4, second, 100, k100);  // but a hidden share beats a worse price
+    expect_trade(5, worse, 100, k101);
+}
+
+TEST_F(Matching, AnIncomingIcebergTradesWithItsFullSizeFirst) {
+    const OrderId ask = sell(kBob, 300, k100);
+    iceberg(kAlice, Side::Buy, 1000, 200, k100);
+    ASSERT_EQ(types(), (Types{Accepted, Trade, Rested}));
+    expect_trade(1, ask, 300, k100);
+    EXPECT_EQ(events[1].other_leaves, 700U);
+    EXPECT_EQ(events[2].qty, 200U);
+    EXPECT_EQ(events[2].leaves, 700U);
+}
+
+TEST_F(Matching, AnIcebergRemainderSmallerThanTheTipIsShownCompletely) {
+    sell(kBob, 950, k100);
+    const OrderId id = iceberg(kAlice, Side::Buy, 1000, 200, k100);
+    EXPECT_EQ(events[2].qty, 50U);
+    EXPECT_EQ(events[2].leaves, 50U);
+    sell(kBob, 50, k100);
+    EXPECT_EQ(types(), (Types{Accepted, Trade}));
+    expect_trade(1, id, 50, k100);
+}
+
+TEST_F(Matching, DisplayRules) {
+    iceberg(kAlice, Side::Buy, 100, 100, k100);  // shows everything: a plain order
+    EXPECT_EQ(events[1].qty, 100U);
+    EXPECT_EQ(events[1].leaves, 100U);
+    iceberg(kAlice, Side::Buy, 100, 500, k100);
+    EXPECT_EQ(events[1].qty, 100U);
+    for (const OrdType t : {OrdType::Ioc, OrdType::Fok, OrdType::PostOnly, OrdType::Market}) {
+        Command c;
+        c.owner = kAlice;
+        c.qty = 100;
+        c.price = k99;
+        c.ord = t;
+        c.display = 10;
+        run(c);
+        expect_rejected(Reason::BadDisplay);
+    }
+    iceberg(kAlice, Side::Buy, 10 * kMaxIcebergTips, 10, k99);
+    EXPECT_EQ(types(), (Types{Accepted, Rested}));
+    iceberg(kAlice, Side::Buy, 10 * kMaxIcebergTips + 1, 10, k99);  // too many tiny parts
+    expect_rejected(Reason::BadDisplay);
+}
+
+TEST_F(Matching, FokCountsHiddenShares) {
+    iceberg(kAlice, Side::Sell, 500, 100, k100);
+    buy(kBob, 501, k100, OrdType::Fok);
+    expect_rejected(Reason::NoLiquidity);
+    buy(kBob, 500, k100, OrdType::Fok);
+    EXPECT_EQ(events[0].type, Accepted);
+    EXPECT_EQ(events.back().type, Trade);
+    EXPECT_EQ(engine.pool().live(), 0U);
+}
+
+TEST_F(Matching, FokCannotReachHiddenSharesBehindItsOwnOrder) {
+    iceberg(kAlice, Side::Sell, 500, 100, k100);
+    const OrderId own = sell(kBob, 10, k100);
+    // The first tip trades, the next one lines up behind Bob's own order.
+    buy(kBob, 101, k100, OrdType::Fok);
+    expect_rejected(Reason::NoLiquidity);
+    cancel(kBob, own);
+    sell(kBob, 10, k101);  // at a worse price it is not in the way
+    buy(kBob, 500, k101, OrdType::Fok);
+    EXPECT_EQ(events[0].type, Accepted);
+}
+
+TEST_F(Matching, CancellingAnIcebergReportsHiddenSharesToo) {
+    const OrderId id = iceberg(kAlice, Side::Sell, 1000, 100, k100);
+    buy(kBob, 30, k100);
+    cancel(kAlice, id);
+    ASSERT_EQ(types(), (Types{Canceled}));
+    EXPECT_EQ(events[0].qty, 970U);
+    EXPECT_EQ(engine.pool().live(), 0U);
+}
+
+TEST_F(Matching, ASmallerIcebergGivesUpHiddenSharesFirst) {
+    const OrderId id = iceberg(kAlice, Side::Sell, 1000, 100, k100);
+    sell(kBob, 100, k100);
+    EXPECT_EQ(replace(kAlice, id, 300, k100), id);
+    ASSERT_EQ(types(), (Types{Reduced}));
+    EXPECT_EQ(events[0].qty, 0U);  // the public sees no change
+    EXPECT_EQ(events[0].leaves, 300U);
+    EXPECT_EQ(bbo().ask_qty, 200U);
+    EXPECT_EQ(replace(kAlice, id, 40, k100), id);  // less than the tip
+    ASSERT_EQ(types(), (Types{Reduced}));
+    EXPECT_EQ(events[0].qty, 60U);
+    EXPECT_EQ(events[0].leaves, 40U);
+    EXPECT_EQ(bbo().ask_qty, 140U);
+    buy(kCarol, 40, k100);
+    ASSERT_EQ(types(), (Types{Accepted, Trade}));  // nothing hidden any more
+    expect_trade(1, id, 40, k100);                 // and it kept its place in the queue
+}
+
+TEST_F(Matching, ABiggerOrMovedIcebergKeepsItsTipSizeButLosesItsPlace) {
+    const OrderId id = iceberg(kAlice, Side::Sell, 200, 100, k100);
+    const OrderId other = sell(kBob, 100, k100);
+    const OrderId bigger = replace(kAlice, id, 900, k100);
+    ASSERT_EQ(types(), (Types{Replaced, Rested}));
+    EXPECT_EQ(events[0].leaves, 900U);
+    EXPECT_EQ(events[1].qty, 100U);
+    EXPECT_EQ(events[1].leaves, 900U);
+    replace(kAlice, bigger, 100 * kMaxIcebergTips + 1, k100);
+    expect_rejected(Reason::BadDisplay);
+    buy(kCarol, 100, k100);
+    expect_trade(1, other, 100, k100);
+    // A replace that crosses trades with the full size, like a new order.
+    buy(kCarol, 500, k99);
+    replace(kAlice, bigger, 900, k99);
+    ASSERT_EQ(types(), (Types{Replaced, Trade, Rested}));
+    EXPECT_EQ(events[1].qty, 500U);
+    EXPECT_EQ(events[2].qty, 100U);
+    EXPECT_EQ(events[2].leaves, 400U);
+}
+
+TEST_F(Matching, ASlotUsedByAnIcebergIsCleanForTheNextOrder) {
+    const OrderId ice = iceberg(kAlice, Side::Sell, 1000, 100, k100);
+    cancel(kAlice, ice);
+    const OrderId plain = sell(kAlice, 100, k100);
+    ASSERT_EQ(static_cast<OrderIdx>(ice), static_cast<OrderIdx>(plain)) << "slot is reused";
+    buy(kBob, 100, k100);
+    EXPECT_EQ(types(), (Types{Accepted, Trade}));
+    EXPECT_EQ(engine.pool().live(), 0U);
+}
+
+// --------------------------------------------------------------------- auctions
+
+TEST_F(Matching, DuringAnAuctionOrdersOnlyCollect) {
+    const OrderId early = sell(kAlice, 50, k100);
+    start_auction();
+    ASSERT_EQ(types(), (Types{EventType::AuctionStarted}));
+    EXPECT_TRUE(engine.in_auction(0));
+    EXPECT_FALSE(engine.in_auction(1));  // other stocks are not affected
+    const OrderId bid = buy(kBob, 100, k102);
+    ASSERT_EQ(types(), (Types{Accepted, Rested}));
+    EXPECT_EQ(bbo(), (Bbo{k102, k100, 100, 50}));  // crossed, and that is fine
+    replace(kBob, bid, 200, k101);
+    EXPECT_EQ(types(), (Types{Replaced, Rested}));
+    cancel(kAlice, early);
+    EXPECT_EQ(types(), (Types{Canceled}));
+}
+
+TEST_F(Matching, AnAuctionTakesOnlyLimitOrders) {
+    start_auction();
+    for (const OrdType t : {OrdType::Ioc, OrdType::Fok, OrdType::PostOnly, OrdType::Market}) {
+        buy(kAlice, 100, k100, t);
+        expect_rejected(Reason::AuctionOnly);
+    }
+    iceberg(kAlice, Side::Buy, 100, 10, k100);
+    EXPECT_EQ(types(), (Types{Accepted, Rested}));
+}
+
+TEST_F(Matching, OnlyTheOperatorRunsAuctionsAndOnlyInOrder) {
+    start_auction(kAlice);
+    expect_rejected(Reason::NotAllowed);
+    uncross();  // none is running
+    expect_rejected(Reason::NotAllowed);
+    start_auction();
+    start_auction();
+    expect_rejected(Reason::NotAllowed);
+    uncross(kAlice);
+    expect_rejected(Reason::NotAllowed);
+    EXPECT_TRUE(engine.in_auction(0));
+    uncross();
+    ASSERT_EQ(types(), (Types{Uncrossed}));
+    expect_uncrossed(0, 0);  // an empty auction is allowed
+    Command c;
+    c.type = CmdType::StartAuction;
+    c.symbol = 2;
+    run(c);
+    expect_rejected(Reason::BadSymbol);
+}
+
+TEST_F(Matching, EveryoneInAnAuctionTradesAtOnePrice) {
+    start_auction();
+    const OrderId b1 = buy(kAlice, 100, k102);
+    const OrderId b2 = buy(kBob, 100, k101);
+    const OrderId s1 = sell(kCarol, 150, k99);
+    uncross();  // 150 shares trade at every price from 99 to 101: take the middle
+    ASSERT_EQ(types(), (Types{Trade, Trade, Uncrossed}));
+    expect_trade(0, s1, 100, k100);
+    const Event& t = events[0];
+    EXPECT_EQ(t.auction, 1);
+    EXPECT_EQ(t.side, Side::Sell);  // order_id is always the seller
+    EXPECT_EQ(t.owner, kCarol);
+    EXPECT_EQ(t.other_id, b1);
+    EXPECT_EQ(t.other_owner, kAlice);
+    EXPECT_EQ(t.leaves, 50U);
+    EXPECT_EQ(t.other_leaves, 0U);
+    expect_trade(1, s1, 50, k100);
+    EXPECT_EQ(events[1].other_id, b2);
+    EXPECT_EQ(events[1].leaves, 0U);
+    EXPECT_EQ(events[1].other_leaves, 50U);
+    expect_uncrossed(k100, 150);
+    EXPECT_EQ(bbo(), (Bbo{k101, 0, 50, 0}));  // the rest stays for normal trading
+    sell(kCarol, 50, k101);
+    EXPECT_EQ(types(), (Types{Accepted, Trade}));
+    EXPECT_EQ(events[1].auction, 0);
+}
+
+TEST_F(Matching, TheAuctionPriceMaximisesVolume) {
+    start_auction();
+    buy(kAlice, 100, k102);
+    buy(kAlice, 300, k100);
+    sell(kBob, 100, k99);
+    sell(kBob, 200, k100);
+    uncross();  // at 99 or 101 only 100 shares could trade
+    expect_uncrossed(k100, 300);
+}
+
+// From here on 100 shares can trade at every price from 99 to 102.
+TEST_F(Matching, ThenItLeavesTheFewestSharesOver) {
+    start_auction();
+    buy(kAlice, 100, k102);
+    sell(kBob, 100, k99);
+    buy(kAlice, 50, k100);  // at 99 or 100 these 50 shares would be left over
+    uncross();
+    expect_uncrossed(k101, 100);  // the middle of 101..102, rounded down to a cent
+}
+
+TEST_F(Matching, ThenItTakesTheMiddleOfTheEqualPrices) {
+    start_auction();
+    buy(kAlice, 100, k102);
+    sell(kBob, 100, k99);
+    uncross();
+    expect_uncrossed(k100, 100);  // the middle of 99..102 is 100.50; round down
+}
+
+TEST_F(Matching, WhenSomeoneIsLeftOverAtEveryPriceTheSmallerSideDecides) {
+    struct Case {
+        Qty sellers;  // resting at 101, against 50 buyers resting at 100
+        Price price;
+    };
+    for (const Case& k : {Case{60, k99},     // 50 buyers over is less: middle of 99..100
+                          Case{40, k101},    // 40 sellers over is less: middle of 101..102
+                          Case{50, k100}}) { // equal: middle of 99..102
+        engine = MatchingEngine(2, 1000);
+        start_auction();
+        buy(kAlice, 100, k102);
+        sell(kBob, 100, k99);
+        buy(kAlice, 50, k100);
+        sell(kBob, k.sellers, k101);
+        uncross();
+        expect_uncrossed(k.price, 100);
+        EXPECT_EQ(bbo(), (Bbo{k100, k101, 50, k.sellers}));
+    }
+}
+
+TEST_F(Matching, AuctionsGiveIcebergsTheirHiddenShares) {
+    start_auction();
+    const OrderId ice = iceberg(kAlice, Side::Sell, 300, 100, k100);
+    const OrderId plain = sell(kBob, 100, k100);
+    const OrderId bid = buy(kCarol, 350, k100);
+    uncross();
+    ASSERT_EQ(types(), (Types{Trade, Replenished, Trade, Trade, Replenished, Trade, Uncrossed}));
+    expect_trade(0, ice, 100, k100);
+    const OrderId second = expect_replenished(1, ice, 100, 200);
+    expect_trade(2, plain, 100, k100);  // visible before hidden, as in normal trading
+    expect_trade(3, second, 100, k100);
+    const OrderId third = expect_replenished(4, second, 100, 100);
+    expect_trade(5, third, 50, k100);
+    EXPECT_EQ(events[5].other_id, bid);
+    expect_uncrossed(k100, 350);
+    EXPECT_EQ(bbo().ask_qty, 50U);
+}
+
+TEST_F(Matching, WhenTwoTipsRunOutTogetherTheSellerIsReplenishedFirst) {
+    start_auction();
+    const OrderId ask = iceberg(kAlice, Side::Sell, 20, 10, k100);
+    const OrderId bid = iceberg(kBob, Side::Buy, 20, 10, k100);
+    uncross();
+    ASSERT_EQ(types(), (Types{Trade, Replenished, Replenished, Trade, Uncrossed}));
+    expect_replenished(1, ask, 10, 10);
+    EXPECT_EQ(events[1].side, Side::Sell);
+    expect_replenished(2, bid, 10, 10);
+    EXPECT_EQ(events[2].side, Side::Buy);
+}
+
+TEST_F(Matching, AnAuctionMayTradeTwoOrdersOfTheSameOwner) {
+    start_auction();
+    const OrderId ask = sell(kAlice, 100, k100);
+    buy(kAlice, 100, k100);
+    uncross();
+    ASSERT_EQ(types(), (Types{Trade, Uncrossed}));  // or the book would stay crossed
+    expect_trade(0, ask, 100, k100);
+    EXPECT_EQ(engine.pool().live(), 0U);
+}
+
 // ------------------------------------------------------------------- validation
 
 TEST_F(Matching, EveryValidationReason) {
@@ -412,7 +780,7 @@ TEST_F(Matching, EveryValidationReason) {
     EXPECT_EQ(rejected_when([](Command& c) { c.ord = static_cast<OrdType>(5); }), Reason::BadType);
     EXPECT_EQ(rejected_when([](Command& c) { c.side = static_cast<Side>(2); }), Reason::BadType);
     EXPECT_EQ(rejected_when([](Command& c) { c.type = static_cast<CmdType>(0); }), Reason::BadType);
-    EXPECT_EQ(rejected_when([](Command& c) { c.type = static_cast<CmdType>(4); }), Reason::BadType);
+    EXPECT_EQ(rejected_when([](Command& c) { c.type = static_cast<CmdType>(6); }), Reason::BadType);
     EXPECT_EQ(engine.pool().live(), 0U);
 
     good.qty = kMaxOrderQty;  // the limits themselves are allowed
@@ -512,5 +880,38 @@ TEST(MatchingState, HashIsRepeatableAndNoticesEveryDifference) {
     EXPECT_NE(changed([](Command& c) { c.owner = kCarol; }), base);
     EXPECT_NE(changed([](Command& c) { c.symbol = 1; }), base);
     EXPECT_NE(changed([](Command& c) { c.side = Side::Sell, c.price = k101; }), base);
+
+    // Shares and settings that no public feed shows count too.
+    const auto ice = [&](Qty qty, Qty display) {
+        return changed([&](Command& c) { c.qty = qty, c.display = display; });
+    };
+    EXPECT_NE(ice(200, 100), base);
+    EXPECT_NE(ice(300, 100), ice(200, 100));
+    Command start;
+    start.type = CmdType::StartAuction;
+    start.owner = kOperator;
+    Command stop = start;
+    stop.type = CmdType::Uncross;
+    EXPECT_NE(hash_of({a, b, start}), base);
+    EXPECT_EQ(hash_of({a, b, start, stop}), base);
+    // Two icebergs that look alike and have the same total, but will show
+    // different amounts later: only the tip size differs.
+    const auto shrunk = [&](Qty display) {
+        Command i = a, hit = a;
+        i.qty = 500;
+        i.display = display;
+        hit.owner = kBob;
+        hit.side = Side::Sell;
+        hit.qty = 480;
+        MatchingEngine e(1, 16);
+        OrderId id = 0;
+        e.process(hit, [](const Event&) {});
+        e.process(i, [&](const Event& ev) {
+            if (ev.type == EventType::Rested) id = ev.order_id;
+        });
+        EXPECT_NE(id, 0U);
+        return e.state_hash();
+    };
+    EXPECT_NE(shrunk(100), shrunk(200));
 }
 }  // namespace

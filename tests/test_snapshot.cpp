@@ -13,6 +13,10 @@ struct LateRig {
     explicit LateRig(std::size_t history = 1 << 17, SnapshotConfig sc = {}) {
         ExchangeConfig cfg = small_config();
         cfg.history_messages = history;
+        cfg.accounts.push_back({1, "late", net::kDemoSecret, false});
+        for (OwnerId id = 101; id <= 120; ++id)
+            cfg.accounts.push_back({id, "p" + std::to_string(id), net::kDemoSecret, false});
+        cfg.accounts.push_back({9, "floor", net::kDemoSecret, true});
         // Reserve a retransmit port: the service must know it before the exchange starts.
         cfg.retransmit.port = retransmit_port = net::local_port(net::udp_receiver({"127.0.0.1", 0}));
         sc.feed_a = sc.feed_b = {"127.0.0.1", 0};
@@ -61,6 +65,26 @@ TEST(Snapshot, LateTraderHasTheSameBooks) {
     EXPECT_GT(r.rig->ex->engine().pool().live(), 20U);
     expect_same_books(*r.rig->ex, *r.rig->trader);
     EXPECT_EQ(r.service->stats().served, 1U);
+}
+
+TEST(Snapshot, JoiningDuringAnAuctionWithIcebergs) {
+    LateRig r;
+    Client& floor = r.rig->client({.account = 9});
+    RandomPlayer p(r.rig->client(), 5);
+    trade(r, p, 1'000);
+    floor.tcp.send_operator(net::MsgType::StartAuction, 1, pad_ticker("AAPL"));
+    for (std::uint64_t i = 0; i < 20; ++i) {
+        p.c->tcp.send_new(i, 0, i % 2 ? Side::Buy : Side::Sell, OrdType::Limit, 1'000, kMid, 100);
+        p.c->tcp.send_new(i, 1, i % 2 ? Side::Buy : Side::Sell, OrdType::Limit, 1'000, kMid, 100);
+    }
+    ASSERT_TRUE(r.until([&] { return floor.got.size() == 1; }));
+    for (int i = 0; i < 100; ++i) r.step();
+    r.start_trader();
+    ASSERT_TRUE(r.until([&] { return r.rig->trader_caught_up(); }));
+    EXPECT_GT(r.rig->trader->stats().snapshot_messages, 20U);
+    EXPECT_FALSE(r.rig->trader->book().trading(1));
+    EXPECT_TRUE(r.rig->trader->book().trading(2));
+    expect_same_books(*r.rig->ex, *r.rig->trader);  // visible shares only
 }
 
 // Impossible without the service: the exchange has forgotten the beginning.

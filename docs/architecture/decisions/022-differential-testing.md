@@ -26,6 +26,8 @@ The two engines give out different order IDs, so the test keeps a translation ta
 | `MatchingFuzz.WildPricesHitColdPathAndRecenter` | Far-away prices, cold levels, moving the window |
 | `MatchingFuzz.TinyBookEmptiesOften` | 30 seeds, about 6 resting orders, checked after every command |
 | `MatchingFuzz.EveryOrderType` | Invalid, IOC, FOK, market and post-only orders |
+| `MatchingFuzz.Icebergs` | Hidden shares, together with every order type |
+| `MatchingFuzz.Auctions`, `MatchingFuzz.TinyAuctions` | Collect, uncross, trade on; big books and nearly empty ones |
 
 There is also `fuzz_engine`, a **coverage-guided** fuzzer. It changes its input to reach new parts of the code, and makes the same comparison.
 

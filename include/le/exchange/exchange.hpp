@@ -395,13 +395,14 @@ private:
             publish(m, itch::encode_directory(m, locate_of(static_cast<SymbolId>(s)),
                                               names_[s].data(), ts));
         // Recovered orders look to the outside like new ones, best queue place first.
+        const auto put = [this](const std::uint8_t* p, std::size_t len) { publish(p, len); };
         Event e;
         e.ts = ts;
         for (std::size_t s = 0; s < names_.size(); ++s) {
             e.symbol = static_cast<SymbolId>(s);
             if (in_auction_[s]) {
                 e.type = EventType::AuctionStarted;
-                if (const auto len = encode_event(m, e, names_, match_no_)) publish(m, len);
+                encode_event(e, names_, match_no_, put);
             }
             e.type = EventType::Rested;
             for (const Side side : {Side::Buy, Side::Sell})
@@ -411,7 +412,7 @@ private:
                         e.qty = engine_.pool()[i].qty;  // the visible part
                         e.side = side;
                         e.price = key_to_price(side, key);
-                        if (const auto len = encode_event(m, e, names_, match_no_)) publish(m, len);
+                        encode_event(e, names_, match_no_, put);
                     }
                     return true;
                 });
@@ -554,8 +555,8 @@ private:
     }
 
     void on_event(const Event& e) {
-        std::uint8_t m[itch::kMaxMessage];
-        if (const std::size_t len = encode_event(m, e, names_, match_no_)) publish(m, len);
+        encode_event(e, names_, match_no_,
+                     [this](const std::uint8_t* m, std::size_t len) { publish(m, len); });
         on_private_event(e);
     }
 

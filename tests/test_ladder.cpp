@@ -20,7 +20,7 @@ public:
     OrderIdx add(Price price, Qty qty) {
         const OrderIdx i = pool_.allocate();
         if (i == kNil) return kNil;
-        pool_[i] = OrderNode{++next_id_, kNil, kNil, price, qty, 1, 0, side_, 0};
+        pool_[i] = OrderNode{++next_id_, kNil, kNil, price, qty, 1, 0, side_, false};
         const std::int32_t key = price_to_key(side_, price);
         ladder.append(pool_, i, key);
         model_[key].push_back(i);
@@ -41,6 +41,13 @@ public:
     void reduce(std::size_t pos, Qty by) {
         const OrderIdx i = live[pos];
         ladder.reduce(pool_, i, price_to_key(side_, pool_[i].price), by);
+    }
+    void requeue(std::size_t pos, Qty qty) {
+        const OrderIdx i = live[pos];
+        const std::int32_t key = price_to_key(side_, pool_[i].price);
+        ladder.requeue(pool_, i, key, qty);
+        std::erase(model_[key], i);
+        model_[key].push_back(i);
     }
     Qty qty(std::size_t pos) const { return pool_[live[pos]].qty; }
     Price best_price() const { return key_to_price(side_, ladder.best_key()); }
@@ -69,6 +76,12 @@ public:
             return true;
         });
         ASSERT_TRUE(want == model_.end()) << "for_each skipped levels";
+        std::int32_t key = ladder.best_key();
+        for (auto w = std::next(model_.begin()); w != model_.end(); ++w) {
+            const Level* level = ladder.next_worse(key);
+            ASSERT_TRUE(level != nullptr && key == w->first && level->head == w->second.front());
+        }
+        ASSERT_EQ(ladder.next_worse(key), nullptr);
     }
 
     SideLadder ladder;
@@ -95,7 +108,8 @@ void differential(Side side, std::uint64_t seed, std::size_t target, int steps,
         } else {
             const std::size_t pos = rng() % t.live.size();
             const Qty q = t.qty(pos);
-            if (op == 9 && q > 1) t.reduce(pos, static_cast<Qty>(1 + rng() % (q - 1)));
+            if (op == 8) t.requeue(pos, static_cast<Qty>(1 + rng() % 1000));
+            else if (op == 9 && q > 1) t.reduce(pos, static_cast<Qty>(1 + rng() % (q - 1)));
             else t.remove(pos);
         }
         t.check(step % 8 == 0 || t.live.size() < 20);
@@ -204,7 +218,7 @@ TEST(Book, BboReportsBothSides) {
     EXPECT_EQ(book.bbo(), Bbo{});
     const auto add = [&](Side s, Price p, Qty q) {
         const OrderIdx i = pool.allocate();
-        pool[i] = OrderNode{1, kNil, kNil, p, q, 1, 0, s, 0};
+        pool[i] = OrderNode{1, kNil, kNil, p, q, 1, 0, s, false};
         book.side(s).append(pool, i, price_to_key(s, p));
     };
     add(Side::Buy, 9900, 5);

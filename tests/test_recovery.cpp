@@ -244,11 +244,7 @@ TEST(Recovery, TraderCancelsWhatAnEarlierRunLeftBehind) {
 
 // After a power failure the journal can miss orders whose ids clients have seen.
 // Their ids must stay unused.
-template <class Engine>
-constexpr bool kCanSkipIds = requires(Engine& e) { e.skip_ids(1U); };
-
 TEST(Recovery, IdsOfLostCommandsAreNotUsedAgain) {
-    if (!kCanSkipIds<MatchingEngine>) GTEST_SKIP() << "TODO-merge: MatchingEngine::skip_ids is missing";
     Restart r("ids.journal");
     std::set<OrderId> seen;
     {

@@ -280,14 +280,6 @@ private:
         return asked && s.next_price == price ? s.next_qty : 0;
     }
 
-    // TODO-merge: MarketBook gets `bool trading(SymbolId)` together with auctions.
-    // Until it has one, every stock always trades. Then this becomes a plain call.
-    template <class B>
-    static LE_INLINE bool in_normal_trading(const B& book, SymbolId locate) noexcept {
-        if constexpr (requires { book.trading(locate); }) return book.trading(locate);
-        else return true;
-    }
-
     // ---------------- decision ----------------
 
     // `received` = arrival time of the packet that caused this, 0 = not a packet.
@@ -295,7 +287,7 @@ private:
         want_ = Quotes{};
         // During an auction the book may be crossed and nothing trades until the
         // end, so its prices say little. Stay out.
-        if (LE_LIKELY(quoting_allowed_ && !risk_.killed() && in_normal_trading(book_, locate_))) {
+        if (LE_LIKELY(quoting_allowed_ && !risk_.killed() && book_.trading(locate_))) {
             const Bbo b = others_bbo();
             if (b.two_sided() && b.bid < b.ask) {
                 const Price mid = b.bid + (b.ask - b.bid) / 2;

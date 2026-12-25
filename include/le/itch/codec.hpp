@@ -74,6 +74,8 @@ enum class ParseResult : std::uint8_t { Ok, UnknownType, BadLength, BadField };
 
 // Handler must provide:
 //   on_system(char event_code, u64 ts)
+//   on_trading_action(SymbolId, char state, u64 ts)     // 'T' trading, 'Q' quotes only,
+//                                                       // 'H' halted, 'P' paused
 //   on_directory(SymbolId, const char* stock8)          // space padded, 8 bytes
 //   on_add(SymbolId, OrderId, Side, Qty, Price, u64 ts)
 //   on_execute(OrderId, Qty, u64 ts)                    // 'E' and 'C'
@@ -122,6 +124,7 @@ LE_INLINE ParseResult parse(const std::uint8_t* p, std::size_t len, Handler& h) 
         }
         case 'R': h.on_directory(locate, reinterpret_cast<const char*>(p + 11)); break;
         case 'S': h.on_system(static_cast<char>(p[11]), ts); break;
+        case 'H': h.on_trading_action(locate, static_cast<char>(p[19]), ts); break;
         default: break;
     }
     return ParseResult::Ok;
@@ -177,6 +180,17 @@ LE_INLINE std::size_t encode_execute(std::uint8_t* p, SymbolId loc, OrderId id, 
     store_be<std::uint64_t>(p + 23, match_no);
     return 31;
 }
+// Traded at another price than the order's own, as in an auction. Not
+// "printable": the volume is counted once, by the cross message.
+inline std::size_t encode_execute_with_price(std::uint8_t* p, SymbolId loc, OrderId id, Qty qty,
+                                             std::uint64_t match_no, Price price,
+                                             std::uint64_t ts) noexcept {
+    encode_execute(p, loc, id, qty, match_no, ts);
+    p[0] = 'C';
+    p[31] = 'N';
+    store_be<std::uint32_t>(p + 32, static_cast<std::uint32_t>(price));
+    return 36;
+}
 LE_INLINE std::size_t encode_cancel(std::uint8_t* p, SymbolId loc, OrderId id, Qty qty,
                                     std::uint64_t ts) noexcept {
     put_header(p, 'X', loc, ts);
@@ -198,6 +212,27 @@ LE_INLINE std::size_t encode_replace(std::uint8_t* p, SymbolId loc, OrderId old_
     store_be<std::uint32_t>(p + 27, qty);
     store_be<std::uint32_t>(p + 31, static_cast<std::uint32_t>(price));
     return 35;
+}
+
+inline std::size_t encode_trading_action(std::uint8_t* p, SymbolId loc, const char* stock8,
+                                         char state, std::uint64_t ts) noexcept {
+    std::memset(p, ' ', 25);  // reserved byte and reason stay blank
+    put_header(p, 'H', loc, ts);
+    std::memcpy(p + 11, stock8, 8);
+    p[19] = static_cast<std::uint8_t>(state);
+    return 25;
+}
+// Total of one auction. Type 'H' = the cross that reopens a halted or paused stock.
+inline std::size_t encode_cross(std::uint8_t* p, SymbolId loc, const char* stock8,
+                                std::uint64_t qty, Price price, std::uint64_t match_no,
+                                std::uint64_t ts) noexcept {
+    put_header(p, 'Q', loc, ts);
+    store_be<std::uint64_t>(p + 11, qty);
+    std::memcpy(p + 19, stock8, 8);
+    store_be<std::uint32_t>(p + 27, static_cast<std::uint32_t>(price));
+    store_be<std::uint64_t>(p + 31, match_no);
+    p[39] = 'H';
+    return 40;
 }
 
 }  // namespace le::itch

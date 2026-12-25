@@ -346,16 +346,15 @@ TEST(Operator, OnlyTheOperatorAccountAndNothingElse) {
     EXPECT_EQ(a.got[0].reason, Reason::NotAllowed);
     EXPECT_EQ(op.got[0].reason, Reason::NotAllowed);
     EXPECT_EQ(op.got[1].reason, Reason::BadSymbol);
-    // TODO-merge: the second half goes away once the engine knows auctions.
     EXPECT_EQ(op.got[2].token, 4U);
-    EXPECT_TRUE(op.got[2].kind == ExecKind::AuctionStarted || op.got[2].reason == Reason::BadType);
+    EXPECT_EQ(op.got[2].kind, ExecKind::AuctionStarted);
     EXPECT_EQ(ExchangeProbe::in_flight(*rig.ex, kOperator), 0U);
     EXPECT_EQ(rig.ex->engine().pool().live(), 0U);
     EXPECT_TRUE(a.tcp.connected());
 }
 
-// The engine cannot do icebergs and auctions yet. These events follow the
-// contract in messages.hpp.
+// The gateway alone, with events written by hand. test_whole_system.cpp has the
+// same features with the real engine.
 Event event_of(EventType t, OwnerId owner, OrderId id, Qty qty, Qty leaves) {
     Event e;
     e.type = t;

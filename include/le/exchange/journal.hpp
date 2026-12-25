@@ -39,12 +39,7 @@ inline constexpr CmdType kNoteSkipIds{101};     // order ids jumped ahead by `qt
 template <class Engine, class Emit>
 void replay_command(Engine& engine, const Command& c, Emit&& emit) {
     if (c.type == kNoteKeepOrders) return;
-    if (c.type == kNoteSkipIds) {
-        // TODO-merge: MatchingEngine needs `void skip_ids(std::uint32_t n) noexcept
-        // { id_counter_ += n; }`. Used by itself as soon as it exists.
-        if constexpr (requires { engine.skip_ids(c.qty); }) engine.skip_ids(c.qty);
-        return;
-    }
+    if (c.type == kNoteSkipIds) return engine.skip_ids(c.qty);
     engine.process(c, emit);
 }
 

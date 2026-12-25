@@ -1,6 +1,7 @@
 // Writes a made-up ITCH 5.0 file: random orders go through the real matching
 // engine, so the messages are consistent, like those of a real trading day.
 // File format as Nasdaq publishes it: 2-byte big-endian length, then the message.
+#include <cstring>
 #include <memory>
 
 #include "app.hpp"
@@ -47,7 +48,10 @@ int main(int argc, char** argv) {
         while (written < messages && ok)
             engine.process(flow.next(), [&](const le::Event& e) {
                 flow.observe(e);
-                write(le::encode_event(buf + 2, e, names, match_no));
+                le::encode_event(e, names, match_no, [&](const std::uint8_t* m, std::size_t len) {
+                    std::memcpy(buf + 2, m, len);
+                    write(len);
+                });
             });
         if (!ok || std::fflush(out.get()) != 0) args.fail("write error on " + path + " (disk full?)");
         std::printf("%s: %llu messages, %.1f MB, %llu trades\n", path.c_str(), app::ull(written),

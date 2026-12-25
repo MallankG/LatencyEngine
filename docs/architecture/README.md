@@ -204,8 +204,8 @@ Each page has the same parts: problem, options, choice, why, what it costs, when
 | 020 | [Header-only](decisions/020-header-only.md) | The compiler sees everything |
 | 021 | [Kernel sockets](decisions/021-kernel-sockets.md) | Works anywhere, so it is the default |
 | 022 | [Differential testing](decisions/022-differential-testing.md) | A simple engine checks the fast one |
-| 023 | [Iceberg orders](decisions/023-iceberg-orders.md) | Hidden size lives in a side table |
-| 024 | [Auctions](decisions/024-auctions.md) | One price that trades the most shares |
+| 023 | [Iceberg orders](decisions/023-iceberg-orders.md) | Hidden size in a second array; next tip goes to the back |
+| 024 | [Auctions](decisions/024-auctions.md) | One price, most shares; the middle when prices are equal |
 | 025 | [Login](decisions/025-login-and-identity.md) | Orders belong to accounts, not connections |
 | 026 | [Warm restart](decisions/026-warm-restart.md) | Replay the journal, then go on |
 | 027 | [Reorder buffer](decisions/027-reorder-buffer.md) | Keep early packets, ask only for the holes |

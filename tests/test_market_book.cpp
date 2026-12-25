@@ -11,6 +11,7 @@
 
 #include "le/baseline/order_flow.hpp"
 #include "le/book/market_book.hpp"
+#include "le/exchange/itch_encode.hpp"
 #include "le/match/matching_engine.hpp"
 
 namespace {
@@ -50,6 +51,9 @@ public:
     }
     void directory(SymbolId s, const char* stock8) {
         send(itch::encode_directory(buf_, s, stock8, 0));
+    }
+    void trading_action(SymbolId s, char state) {
+        send(itch::encode_trading_action(buf_, s, "TEST    ", state, 0));
     }
     void system(char code) { send(itch::encode_system(buf_, code, 0)); }
 
@@ -163,6 +167,18 @@ TEST(MarketBook, DirectoryAndSystemEvents) {
     EXPECT_EQ(f.book.system_event(), 'Q');
 }
 
+TEST(MarketBook, KnowsWhichStocksAreTrading) {
+    Feed f(2);
+    EXPECT_TRUE(f.book.trading(7));  // until told otherwise
+    for (const char state : {'Q', 'H', 'P'}) {
+        f.trading_action(7, state);
+        EXPECT_FALSE(f.book.trading(7));
+        EXPECT_TRUE(f.book.trading(8));
+        f.trading_action(7, 'T');
+        EXPECT_TRUE(f.book.trading(7));
+    }
+}
+
 // The same rules, written the slow and obvious way.
 class ModelBook {
 public:
@@ -261,38 +277,46 @@ TEST(MarketBook, RandomMessagesMatchTheModel) {
 }
 
 // The whole loop: the exchange matches orders and publishes ITCH; a trader who
-// sees only those bytes must end up with the exchange's exact book.
-TEST(MarketBook, RebuildsTheEnginesBookFromItsFeed) {
-    const FlowConfig cfg{.seed = 21, .symbols = 3, .target_live = 300, .wild = 0.05, .weird = 0.2};
+// sees only those bytes must end up with the exact book that the exchange SHOWS:
+// same orders, same places in the queue, but no hidden shares.
+void rebuild_from_feed(const FlowConfig& cfg, int steps) {
     MatchingEngine engine(cfg.symbols, 50'000);
     OrderFlow flow(cfg);
-    Feed f(50'000);
-    for (int step = 0; step < 60'000; ++step) {
+    MarketBook book(50'000);
+    const std::vector<Stock8> names(cfg.symbols, pad_ticker("TEST"));
+    std::uint64_t match_no = 0;
+    std::map<char, int> sent;
+    for (int step = 0; step < steps; ++step) {
         engine.process(flow.next(), [&](const Event& e) {
             flow.observe(e);
-            switch (e.type) {
-                case EventType::Rested: f.add(e.symbol, e.order_id, e.side, e.qty, e.price); break;
-                case EventType::Trade: f.execute(e.order_id, e.qty); break;
-                case EventType::Reduced:
-                    if (e.qty) f.cancel(e.order_id, e.qty);
-                    break;
-                case EventType::Canceled:
-                    if (e.on_book) f.erase(e.order_id);
-                    break;
-                case EventType::Replaced: f.erase(e.order_id); break;  // re-added when it rests
-                default: break;
-            }
+            encode_event(e, names, match_no, [&](const std::uint8_t* m, std::size_t len) {
+                ++sent[static_cast<char>(m[0])];
+                ASSERT_EQ(book.apply(m, len), itch::ParseResult::Ok);
+            });
         });
         if (step % 50) continue;
-        for (SymbolId s = 0; s < cfg.symbols; ++s)
+        for (SymbolId s = 0; s < cfg.symbols; ++s) {
+            ASSERT_EQ(book.trading(locate_of(s)), !engine.in_auction(s)) << "step " << step;
             for (const Side side : {Side::Buy, Side::Sell})
-                ASSERT_EQ(view(f.book.book(s), side, f.book.pool()),
+                ASSERT_EQ(view(book.book(locate_of(s)), side, book.pool()),
                           view(&engine.book(s), side, engine.pool()))
                     << "step " << step;
+        }
     }
-    EXPECT_GT(f.book.stats().executes, 1000U);
-    EXPECT_EQ(f.book.stats().unknown_order, 0U);
-    EXPECT_EQ(f.book.stats().inconsistent, 0U);
-    EXPECT_EQ(f.book.pool().live(), engine.pool().live());
+    EXPECT_GT(sent['E'], 1000);
+    EXPECT_EQ(sent['C'] > 1000, cfg.auction > 0);
+    EXPECT_EQ(sent['Q'] > 100, cfg.auction > 0);
+    EXPECT_EQ(book.stats().unknown_order, 0U);
+    EXPECT_EQ(book.stats().inconsistent, 0U);
+    EXPECT_EQ(book.pool().live(), engine.pool().live());
+}
+TEST(MarketBook, RebuildsTheEnginesBookFromItsFeed) {
+    rebuild_from_feed({.seed = 21, .symbols = 3, .target_live = 300, .wild = 0.05, .weird = 0.2},
+                      60'000);
+}
+TEST(MarketBook, RebuildsTheVisibleBookWithIcebergsAndAuctions) {
+    rebuild_from_feed({.seed = 22, .symbols = 3, .target_live = 300, .wild = 0.02, .weird = 0.1,
+                       .iceberg = 0.3, .auction = 0.02},
+                      60'000);
 }
 }  // namespace
