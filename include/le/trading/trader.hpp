@@ -14,6 +14,7 @@
 #include "le/net/mold_udp.hpp"
 #include "le/net/order_entry.hpp"
 #include "le/net/socket.hpp"
+#include "le/net/xdp_receiver.hpp"
 #include "le/trading/risk.hpp"
 #include "le/trading/strategy.hpp"
 
@@ -23,6 +24,8 @@ struct TraderConfig {
     net::Endpoint feed_a{"239.192.0.1", 31001};
     net::Endpoint feed_b{"239.192.0.2", 31002};
     std::string interface_ip = "127.0.0.1";
+    // Not empty: receive the feeds from this card through AF_XDP (needs root).
+    std::string xdp_interface;
     net::Credentials login{.account = 1};
     std::string symbol = "AAPL";
     std::uint32_t max_orders = 1U << 20;  // resting orders over ALL symbols on the feed
@@ -51,13 +54,18 @@ public:
     explicit Trader(const TraderConfig& cfg)
         : cfg_(cfg),
           stock_(pad_ticker(cfg.symbol)),
-          feed_a_(net::udp_receiver(cfg.feed_a, cfg.interface_ip)),
-          feed_b_(net::udp_receiver(cfg.feed_b, cfg.interface_ip)),
           book_(cfg.max_orders),
           risk_(cfg.risk, 1e9 / ns_per_tick()),
           stale_ticks_(to_ticks(cfg.stale_ns)),
           retransmit_ticks_(to_ticks(cfg.retransmit_timeout_ns)),
           joining_(cfg.snapshot.has_value()) {
+        if (cfg.xdp_interface.empty()) {
+            feed_a_ = net::udp_receiver(cfg.feed_a, cfg.interface_ip);
+            feed_b_ = net::udp_receiver(cfg.feed_b, cfg.interface_ip);
+        } else {  // one receiver for both feeds: a card has room for one filter
+            xdp_ = std::make_unique<net::XdpReceiver>(net::XdpConfig{.interface = cfg.xdp_interface},
+                                                      std::vector{cfg.feed_a, cfg.feed_b});
+        }
         if (joining_) rx_.hold();  // collect the live feed until the snapshot is here
     }
 
@@ -79,7 +87,11 @@ public:
         // Empty the feed before reading replies. A reply handled ahead of older
         // feed packets would show our orders at places the book does not know yet.
         bool busy = false;
-        for (int i = 0; i < 64; ++i) {  // bounded, so that a busy feed can not block the rest
+        if (LE_UNLIKELY(xdp_ != nullptr)) {
+            busy = xdp_->poll([this](const std::uint8_t* p, std::size_t n) {
+                on_packet(p, n, ticks());
+            }) != 0;
+        } else for (int i = 0; i < 64; ++i) {  // bounded: a busy feed must not block the rest
             const bool a = receive(feed_a_), b = receive(feed_b_);
             if (!a && !b) break;
             busy = true;
@@ -111,6 +123,8 @@ public:
     bool session_over() const noexcept { return session_over_; }
     // Why the trader gave up on its book, or nullptr if it did not.
     const char* halt_reason() const noexcept { return halt_reason_; }
+    const net::XdpReceiver* xdp() const noexcept { return xdp_.get(); }  // null = normal sockets
+    // Only for normal sockets.
     std::uint16_t feed_a_port() const { return net::local_port(feed_a_); }
     std::uint16_t feed_b_port() const { return net::local_port(feed_b_); }
     const MarketBook& book() const noexcept { return book_; }
@@ -455,6 +469,7 @@ private:
     TraderConfig cfg_;
     Stock8 stock_;
     net::Fd feed_a_, feed_b_, retransmit_;
+    std::unique_ptr<net::XdpReceiver> xdp_;  // if set, feed_a_ and feed_b_ are not open
     net::MoldReceiver rx_;
     MarketBook book_;
     SymbolId locate_ = 0;  // 0 until the directory message arrives

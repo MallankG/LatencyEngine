@@ -7,8 +7,10 @@
 #include <random>
 #include <thread>
 
+#include "le/exchange/exchange.hpp"
 #include "le/net/xdp_receiver.hpp"
 #include "le/net/xdp_veth_lab.hpp"
+#include "le/trading/trader.hpp"
 
 namespace {
 using namespace le;
@@ -254,6 +256,51 @@ TEST_F(Xdp, DeliversBothFeedsInEveryMode) {
             EXPECT_EQ(s.packets, 3U) << to_string(rx.mode());  // really through the ring
             EXPECT_EQ(s.fallback + s.malformed + s.dropped, 0U);
         }
+    });
+}
+
+// The real thing: exchange on one side of the cable, trader with AF_XDP on the other.
+TEST_F(Xdp, TraderQuotesFromAnXdpFeed) {
+    in_lab([](const VethLab& lab) {
+        TraderConfig tc;
+        tc.feed_a = kFeedA;
+        tc.feed_b = kFeedB;
+        tc.xdp_interface = VethLab::kRx;
+        tc.max_orders = 10'000;
+        tc.stale_ns = 60'000'000'000;
+        Trader trader(tc);
+
+        std::unique_ptr<Exchange> ex;  // a socket stays in the namespace where it was made
+        in_sender(lab, [&] {
+            ExchangeConfig cfg;
+            cfg.tcp = cfg.retransmit = {VethLab::kTxIp, 0};
+            cfg.interface_ip = VethLab::kTxIp;
+            cfg.feed_a = kFeedA;
+            cfg.feed_b = kFeedB;
+            cfg.symbols = {"AAPL"};
+            cfg.max_orders = 10'000;
+            cfg.history_messages = 1 << 14;
+            ex = std::make_unique<Exchange>(cfg);
+        });
+        ASSERT_NE(ex, nullptr);
+        const Endpoint orders{VethLab::kTxIp, ex->tcp_port()};
+        trader.connect(orders, {VethLab::kTxIp, ex->retransmit_port()});
+        OrderClient other(orders, Credentials{.account = 7});
+        other.send_new(1, 0, Side::Buy, OrdType::Limit, 100, 1'499'000);
+        other.send_new(2, 0, Side::Sell, OrdType::Limit, 100, 1'501'000);
+
+        // Two orders of the other client plus a quote on each side.
+        const std::uint64_t end = mono_ns() + 5'000'000'000;
+        while (ex->engine().pool().live() != 4 && mono_ns() < end) {
+            ex->io_poll();
+            while (ex->match_poll()) {}
+            ex->io_poll();
+            trader.poll();
+            other.poll([](const ExecReport&) {});
+        }
+        EXPECT_EQ(ex->engine().pool().live(), 4U);
+        EXPECT_GT(trader.xdp()->stats().packets, 0U);
+        EXPECT_EQ(trader.stats().bad_messages + trader.stats().bad_packets, 0U);
     });
 }
 

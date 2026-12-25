@@ -19,6 +19,7 @@ int main(int argc, char** argv) {
         cfg.feed_a = le::net::parse_endpoint(args.str("feed-a", "239.192.0.1:31001", "market data feed A"));
         cfg.feed_b = le::net::parse_endpoint(args.str("feed-b", "239.192.0.2:31002", "market data feed B"));
         cfg.interface_ip = args.str("interface", "127.0.0.1", "local IP of the multicast network card");
+        cfg.xdp_interface = args.str("xdp", "", "network card to read the feeds from with AF_XDP, e.g. eth0 (needs root)");
         if (const auto from = args.str("snapshot", "", "le_snapshot address, for joining late, e.g. 127.0.0.1:31004"); !from.empty())
             cfg.snapshot = le::net::parse_endpoint(from);
         const auto account = args.num("account", le::OwnerId{1}, "account id");
@@ -89,6 +90,10 @@ int main(int argc, char** argv) {
         std::printf("feed: %llu packets (%llu duplicates), %llu gaps, %llu retransmit requests%s\n",
                     ull(s.packets), ull(s.duplicates), ull(s.gaps), ull(s.retransmit_requests),
                     trader->receiver().in_gap() ? ", STILL MISSING DATA" : "");
+        if (const auto* x = trader->xdp())
+            std::printf("AF_XDP (%s): %llu packets, %llu through the normal socket, %llu dropped\n",
+                        le::net::to_string(x->mode()), ull(x->stats().packets),
+                        ull(x->stats().fallback), ull(x->stats().dropped));
         if (cfg.snapshot)
             std::printf("joined with a snapshot of %llu messages%s\n", ull(s.snapshot_messages),
                         s.snapshot_messages ? "" : " (NOT AVAILABLE: used retransmission)");
