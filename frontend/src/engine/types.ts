@@ -65,6 +65,7 @@ export interface ReplayState extends Market {
   playing: boolean
   speed: number
   locate: number // the stock shown
+  jump: number // `no` of the last seek that is done
   file: string // empty: the made-up day
 }
 export interface Golden {
@@ -93,7 +94,7 @@ export type Request =
   | { kind: 'made-up' }
   | { kind: 'play'; playing: boolean }
   | { kind: 'speed'; speed: number }
-  | { kind: 'seek'; time: number }
+  | { kind: 'seek'; time: number; no?: number }
   | { kind: 'stock'; locate: number }
   | { kind: 'golden' }
 

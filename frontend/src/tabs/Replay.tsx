@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { Engine } from '../engine/useEngine'
 import { clock, count, dollars, middle, price, profit, shares } from '../format'
 import { Book } from '../parts/Book'
@@ -12,10 +12,10 @@ const OPEN = 9.5 * 3600
 export function Replay({ engine }: { engine: Engine }) {
   const { replay: r, send, fileError } = engine
   const [tooBig, setTooBig] = useState('')
-  // Show the wanted time at once, until the worker answers. Else the slider jumps
-  // back between the browser's "input" and "change" events and undoes the jump.
-  const [wanted, setWanted] = useState<number | null>(null)
-  useEffect(() => setWanted(null), [r])
+  // Show the wanted time until the worker says that this jump is done. Else an
+  // older state can move the slider back between the browser's "input" and
+  // "change" events, and the second event would undo the jump.
+  const [wanted, setWanted] = useState({ no: 0, time: 0 })
   if (!r) return <p className="empty loading">Preparing the day…</p>
 
   const m = r.maker
@@ -53,10 +53,11 @@ export function Replay({ engine }: { engine: Engine }) {
         </div>
         <label className="time">
           <span><b>{clock(r.time)}</b> of {clock(r.start, false)} to {clock(r.end, false)}</span>
-          <input type="range" aria-label="Time of day" aria-valuetext={clock(r.time)} min={r.start} max={r.end} step={1} value={wanted ?? r.time}
+          <input type="range" aria-label="Time of day" aria-valuetext={clock(r.time)} min={r.start} max={r.end} step={1} value={r.jump < wanted.no ? wanted.time : r.time}
             onChange={(e) => {
-              setWanted(Number(e.target.value))
-              send({ kind: 'seek', time: Number(e.target.value) })
+              const next = { no: Math.max(wanted.no, r.jump) + 1, time: Number(e.target.value) }
+              setWanted(next)
+              send({ kind: 'seek', ...next })
             }} />
         </label>
         {hasOpening && <button onClick={() => { send({ kind: 'seek', time: OPEN - 5 }); send({ kind: 'play', playing: true }) }}>To the opening auction</button>}

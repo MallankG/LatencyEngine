@@ -15,6 +15,7 @@ let speed = 10
 let clock = 0 // replay time in seconds
 let limits: [number, number] = [0, 0]
 let stock = 1
+let jump = 0
 let file = ''
 let before = performance.now()
 
@@ -27,7 +28,7 @@ function sendSim() {
   post({ kind: 'sim', state: JSON.parse(ask('sim_state')) })
 }
 function readReplay(): ReplayState {
-  return { ...JSON.parse(ask('rep_state', stock)), playing, speed, file, locate: stock }
+  return { ...JSON.parse(ask('rep_state', stock)), playing, speed, file, locate: stock, jump }
 }
 function startReplay() {
   call('rep_play', 0)
@@ -78,7 +79,10 @@ function handle(r: Request) {
       playing = r.playing
       break
     case 'speed': speed = r.speed; break
-    case 'seek': clock = Math.min(Math.max(r.time, limits[0]), limits[1]); break
+    case 'seek':
+      clock = Math.min(Math.max(r.time, limits[0]), limits[1])
+      jump = r.no ?? jump
+      break
     case 'stock': stock = r.locate; break
     case 'golden': post({ kind: 'golden', result: JSON.parse(ask('golden')) }); break
   }
