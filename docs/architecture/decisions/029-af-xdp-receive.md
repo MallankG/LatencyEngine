@@ -54,23 +54,23 @@ There are three modes. We try them from best to worst, and `mode()` says which o
 
 ## What we measured
 
-A sender and a receiver on two cores of a shared 4-core virtual machine (Linux 6.18, 2.1 GHz Xeon, gcc 13), 128-byte payload, 5 interleaved repeats, while other jobs were running. Time from just before `send()` until our code has the payload:
+A sender and a receiver on two cores of a shared 4-core virtual machine (Linux 6.18, 2.1 GHz Xeon, gcc 13), 128-byte payload, 5 interleaved repeats. Time from just before `send()` until our code has the payload:
 
 | Load | Receiver | p50 | p99 | p99.9 | Received |
 |---|---|---|---|---|---|
-| 10,000 packets/s | UDP socket | 3.14 us | 34.6 us | 1139 us | all |
-| | AF_XDP native, copy | 1.92 us | 19.1 us | 546 us | all |
-| | AF_XDP generic, copy | 1.90 us | 20.0 us | 975 us | all |
-| 100,000 packets/s | UDP socket | 2.56 us | 14.7 us | 222 us | all |
-| | AF_XDP native, copy | 1.33 us | 15.7 us | 714 us | all |
-| | AF_XDP generic, copy | 1.13 us | 5.6 us | 84 us | all |
-| No pause between packets | UDP socket | 2.45 us | 10.6 us | 131 us | all, 500,000/s |
-| | AF_XDP native, copy | 1.23 us | 6.7 us | 170 us | all, 628,000/s |
-| | AF_XDP generic, copy | 1.07 us | 3.7 us | 41 us | all, 709,000/s |
+| 10,000 packets/s | UDP socket | 3.14 us | 16.2 us | 139 us | all |
+| | AF_XDP native, copy | 2.00 us | 16.6 us | 1490 us | all |
+| | AF_XDP generic, copy | 1.86 us | 10.1 us | 138 us | all |
+| 100,000 packets/s | UDP socket | 2.50 us | 24.5 us | 80 us | all |
+| | AF_XDP native, copy | 1.42 us | 16.7 us | 168 us | all |
+| | AF_XDP generic, copy | 1.29 us | 12.3 us | 92 us | all |
+| No pause between packets | UDP socket | 2.44 us | 31.9 us | 451 us | all, 479,000/s |
+| | AF_XDP native, copy | 1.40 us | 6.1 us | 43 us | all, 582,000/s |
+| | AF_XDP generic, copy | 1.26 us | 8.9 us | 112 us | all, 601,000/s |
 
-Work of the receiving core alone, emptying a buffer of 2000 waiting packets: **886 ns** per packet with the socket, **60 ns** with AF_XDP (native), 63 ns (generic).
+Work of the receiving core alone, emptying a buffer of 2000 waiting packets: **938 ns** per packet with the socket, **66 ns** with AF_XDP (native), 70 ns (generic).
 
-**What this shows.** The median is 1.2 to 1.4 us lower, and the receiving core does about 15 times less work per packet. The p99 and p99.9 are mostly noise from the other jobs; do not compare them.
+**What this shows.** The median is 1.0 to 1.3 us lower, and the receiving core does about 14 times less work per packet. The p99 and p99.9 are mostly noise from the shared machine; do not compare them.
 
 **What it does not show.**
 

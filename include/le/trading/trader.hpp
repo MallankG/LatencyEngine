@@ -369,6 +369,10 @@ private:
     }
     LE_INLINE void record(std::uint64_t received, std::uint64_t decided) noexcept {
         if (received == 0) return;
+        // Only the first order after a packet. A second one waited for the first
+        // send, so its time would say nothing about how fast we decide.
+        if (received == timed_packet_) return;
+        timed_packet_ = received;
         to_decision_.record(decided - received);
         to_sent_.record(ticks() - received);
     }
@@ -482,6 +486,7 @@ private:
     std::optional<SnapshotClient> snapshot_;
     Stats stats_;
     std::uint64_t gap_since_ = 0;
+    std::uint64_t timed_packet_ = 0;  // arrival time of the last packet we measured
     Histogram to_decision_, to_sent_, gap_time_;
 };
 

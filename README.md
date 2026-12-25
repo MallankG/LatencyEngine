@@ -31,8 +31,8 @@ Measured on a shared 4-vCPU cloud machine. Conditions, tails and failures are in
 
 | | This project | Standard library version |
 |---|---|---|
-| Matching engine, 100,000 orders in 100 stocks | 41 ns per command | 275 ns |
-| Cancel an order, p99, same book | 223 ns | 1,241 ns |
+| Matching engine, 100,000 orders in 100 stocks | 42 ns per command | 256 ns |
+| Cancel an order, p99, same book | 236 ns | 967 ns |
 | Rebuild books from ITCH, 500,000 live orders | 8.0 million messages/s | 1.1 million/s |
 | Pass an item between threads | 9.7 ns | 195 ns (mutex) |
 

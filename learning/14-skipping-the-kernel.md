@@ -56,7 +56,7 @@ So we check each header ourselves, and never trust a length written in the packe
 Measured between two virtual network cards on one machine. The numbers are in [decision 029](../docs/architecture/decisions/029-af-xdp-receive.md):
 
 - The typical delay fell by a bit more than one microsecond.
-- The receiving core did about 15 times less work per packet.
+- The receiving core did about 14 times less work per packet.
 
 **Be careful how you say this.** There was no real network card, so it is not a claim about real networks. Saying that by yourself in an interview is worth more than the number.
 
