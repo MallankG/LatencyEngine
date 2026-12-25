@@ -394,8 +394,8 @@ private:
     }
 
     void on_event(const Event& e) {
-        std::uint8_t m[itch::kMaxMessage];
-        if (const std::size_t len = encode_event(m, e, names_, match_no_)) publish(m, len);
+        encode_event(e, names_, match_no_,
+                     [this](const std::uint8_t* m, std::size_t len) { publish(m, len); });
 
         if (e.type == EventType::Trade) {
             if (Session* maker = session_of(e.owner)) {

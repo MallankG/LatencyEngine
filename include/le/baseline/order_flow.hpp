@@ -18,18 +18,29 @@ struct FlowConfig {
     std::size_t target_live = 10'000;  // resting orders the flow hovers around
     double wild = 0.0;   // share of far-away prices (stress the cold path)
     double weird = 0.0;  // share of invalid / IOC / FOK / market / post-only orders
+    // At 0 these draw no random numbers, so the flow is the same as without them.
+    double iceberg = 0.0;  // share of new orders that show only a part
+    double auction = 0.0;  // chance per command to start or end an auction
 };
 
 // Feed it the events of each command so it knows which ids are live.
 class OrderFlow {
 public:
     explicit OrderFlow(const FlowConfig& cfg)
-        : cfg_(cfg), rng_(cfg.seed), mid_(cfg.symbols, 1'500'000) {}
+        : cfg_(cfg), rng_(cfg.seed), mid_(cfg.symbols, 1'500'000), auction_(cfg.symbols) {}
 
     Command next() {
         Command c;
         c.token = ++token_;
         c.ts = token_ * 100;
+        if (cfg_.auction > 0 && unit() < cfg_.auction) {
+            c.owner = kOperator;
+            c.symbol = static_cast<SymbolId>(below(cfg_.symbols));
+            c.type = auction_[c.symbol] ? CmdType::Uncross : CmdType::StartAuction;
+            if (unit() < cfg_.weird) c.owner = 1;  // not allowed
+            if (unit() < cfg_.weird) c.type = CmdType::StartAuction;
+            return c;
+        }
         const bool grow = live_.size() < cfg_.target_live;
         const double u = unit();
         if (!live_.empty() && u > (grow ? 0.65 : 0.45)) {
@@ -66,17 +77,22 @@ public:
                 default: c.ord = OrdType::Ioc; break;
             }
         }
+        if (cfg_.iceberg > 0 && unit() < cfg_.iceberg) {
+            c.display = 10 * static_cast<Qty>(1 + below(30));  // may be more than qty: plain
+            c.qty *= static_cast<Qty>(1 + below(4));
+        }
         return c;
     }
 
     void observe(const Event& e) {
         switch (e.type) {
-            case EventType::Rested:
-                index_[e.order_id] = live_.size();
-                live_.push_back({e.order_id, e.owner, e.price, e.symbol, e.side});
-                break;
+            case EventType::Rested: add(e.order_id, e); break;
+            case EventType::Replenished: add(e.other_id, e); break;
+            case EventType::AuctionStarted: auction_[e.symbol] = true; break;
+            case EventType::Uncrossed: auction_[e.symbol] = false; break;
             case EventType::Trade:
                 if (e.leaves == 0) forget(e.order_id);
+                if (e.auction && e.other_leaves == 0) forget(e.other_id);
                 break;
             case EventType::Canceled:
                 if (e.on_book) forget(e.order_id);
@@ -100,9 +116,14 @@ private:
     Price price_near(SymbolId s, Side side) {
         // Geometric distance from the mid; slightly crossing now and then.
         int d = -1;
+        if (auction_[s]) d -= 4;  // overlap more, so that an auction has work to do
         while (d < 200 && unit() < 0.88) ++d;
         const Price p = side == Side::Buy ? mid_[s] - d * kPennyTick : mid_[s] + d * kPennyTick;
         return std::max(p, kPennyTick);
+    }
+    void add(OrderId id, const Event& e) {
+        index_[id] = live_.size();
+        live_.push_back({id, e.owner, e.price, e.symbol, e.side});
     }
     void forget(OrderId id) {
         const auto f = index_.find(id);
@@ -119,6 +140,7 @@ private:
     FlowConfig cfg_;
     std::mt19937_64 rng_;
     std::vector<Price> mid_;
+    std::vector<bool> auction_;  // which stocks are in an auction now
     std::vector<Live> live_;
     std::unordered_map<OrderId, std::size_t> index_;
     std::uint64_t token_ = 0;

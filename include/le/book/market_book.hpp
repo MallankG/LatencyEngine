@@ -20,7 +20,7 @@ public:
     };
 
     explicit MarketBook(std::uint32_t max_orders)
-        : pool_(max_orders), ids_(max_orders), books_(65536) {}
+        : pool_(max_orders), ids_(max_orders), books_(65536), state_(65536, 'T') {}
 
     LE_INLINE itch::ParseResult apply(const std::uint8_t* msg, std::size_t len) {
         return itch::parse(msg, len, *this);
@@ -59,6 +59,9 @@ public:
     const OrderPool& pool() const noexcept { return pool_; }
     const Stats& stats() const noexcept { return stats_; }
     char system_event() const noexcept { return system_event_; }
+    // False during an auction or a halt: orders only collect, and the book may
+    // be crossed (bid >= ask). True until the feed says otherwise.
+    bool trading(SymbolId s) const noexcept { return state_[s] == 'T'; }
     // Locate code for a ticker such as "AAPL", or 0 when not in the directory.
     SymbolId find_symbol(const char* ticker) const noexcept {
         char padded[8];
@@ -71,6 +74,7 @@ public:
 
     // --- itch::parse callbacks ---
     void on_system(char code, std::uint64_t) noexcept { system_event_ = code; }
+    void on_trading_action(SymbolId s, char state, std::uint64_t) noexcept { state_[s] = state; }
     void on_directory(SymbolId s, const char* stock8) {
         if (names_.empty()) names_.resize(65536);
         std::memcpy(names_[s].text, stock8, 8);
@@ -141,6 +145,7 @@ private:
     OrderPool pool_;
     IdMap ids_;
     std::vector<std::unique_ptr<Book>> books_;
+    std::vector<char> state_;  // last trading action per stock
     std::vector<Name> names_;
     Stats stats_;
     char system_event_ = 0;

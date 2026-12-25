@@ -2,6 +2,7 @@
 // Price-time priority matching. Single-threaded and deterministic: it reads no
 // clock and no random numbers, so the same commands always give the same events.
 // That is what makes journal replay possible.
+#include <algorithm>
 #include <limits>
 #include <vector>
 
@@ -13,7 +14,10 @@ namespace le {
 class MatchingEngine {
 public:
     MatchingEngine(std::size_t n_symbols, std::uint32_t max_orders)
-        : pool_(max_orders), books_(n_symbols) {}
+        : pool_(max_orders),
+          hidden_(static_cast<std::size_t>(max_orders) + 1, Pages::Prefault),
+          books_(n_symbols),
+          in_auction_(n_symbols) {}
 
     // `emit(const Event&)` is a template parameter, not std::function or a
     // virtual, so the compiler can inline it.
@@ -23,8 +27,8 @@ public:
             case CmdType::New: return on_new(c, emit);
             case CmdType::Cancel: return on_cancel(c, emit);
             case CmdType::Replace: return on_replace(c, emit);
-            case CmdType::StartAuction:
-            case CmdType::Uncross: break;  // not supported yet
+            case CmdType::StartAuction: return on_start_auction(c, emit);
+            case CmdType::Uncross: return on_uncross(c, emit);
         }
         reject(c, Reason::BadType, emit);
     }
@@ -32,6 +36,8 @@ public:
     const Book& book(SymbolId s) const noexcept { return books_[s]; }
     std::size_t symbols() const noexcept { return books_.size(); }
     const OrderPool& pool() const noexcept { return pool_; }
+    // During an auction nothing matches, so the book may be crossed.
+    bool in_auction(SymbolId s) const noexcept { return in_auction_[s] != 0; }
 
     // Fingerprint of every resting order in priority order. Two engines with
     // the same hash hold the same book, including ids and queue positions.
@@ -42,7 +48,8 @@ public:
             h *= 0x100000001b3ULL;
             h ^= h >> 29;
         };
-        for (std::size_t s = 0; s < books_.size(); ++s)
+        for (std::size_t s = 0; s < books_.size(); ++s) {
+            mix(in_auction_[s]);
             for (const auto& side : books_[s].sides) {
                 mix(s + 1);
                 side.for_each([&](std::int32_t key, const Level& l) {
@@ -51,14 +58,33 @@ public:
                         mix(pool_[i].id);
                         mix(pool_[i].qty);
                         mix(pool_[i].owner);
+                        if (pool_[i].iceberg) {
+                            mix(hidden_[i].qty);
+                            mix(hidden_[i].tip);
+                        }
                     }
                     return true;
                 });
             }
+        }
         return h;
     }
 
 private:
+    // The invisible half of an iceberg, one entry per pool slot. Kept outside
+    // OrderNode so that the node stays 32 bytes and plain orders, which are
+    // nearly all orders, never load it. Valid only while node.iceberg is 1.
+    struct Hidden {
+        Qty qty;  // shares not shown yet; 0 when only the last tip is left
+        Qty tip;  // how many to show at a time
+    };
+    // A key better than every real price: no resting order is good enough.
+    static constexpr std::int32_t kMatchNothing = std::numeric_limits<std::int32_t>::max();
+
+    LE_INLINE Qty hidden_qty(OrderIdx i) const noexcept {
+        return LE_UNLIKELY(pool_[i].iceberg) ? hidden_[i].qty : 0;
+    }
+
     template <class Emit>
     static void reject(const Command& c, Reason r, Emit& emit) {
         Event e;
@@ -115,7 +141,12 @@ private:
         if (LE_UNLIKELY(bad != Reason::None)) return reject(c, bad, emit);
         Book& book = books_[c.symbol];
         const SideLadder& opp = book.side(opposite(c.side));
-        const std::int32_t limit = limit_key(c.side, c.price, c.ord);
+        std::int32_t limit = limit_key(c.side, c.price, c.ord);
+        if (LE_UNLIKELY(in_auction_[c.symbol])) {
+            // The other types are about trading right now, and nothing trades now.
+            if (c.ord != OrdType::Limit) return reject(c, Reason::AuctionOnly, emit);
+            limit = kMatchNothing;
+        }
         if (c.ord == OrdType::PostOnly && !opp.empty() && opp.best_key() >= limit)
             return reject(c, Reason::WouldCross, emit);
         if (c.ord == OrdType::Fok && !can_fill(opp, limit, c.qty, c.owner))
@@ -128,6 +159,10 @@ private:
         OrderNode& n = pool_[i];
         n = OrderNode{next_id(i), kNil,    kNil,   c.ord == OrdType::Market ? 0 : c.price,
                       c.qty,      c.owner, c.symbol, c.side, 0};
+        if (LE_UNLIKELY(c.display != 0 && c.display < c.qty)) {
+            n.iceberg = 1;
+            hidden_[i] = {0, c.display};  // split when it rests; it matches with full size
+        }
         emit(static_cast<const Event&>(event_for(EventType::Accepted, c, n)));
         match_and_rest(book, i, limit, c, emit,
                        c.ord == OrdType::Limit || c.ord == OrdType::PostOnly);
@@ -164,19 +199,21 @@ private:
             e.other_leaves = taker.qty;
             e.symbol = maker.symbol;
             e.side = maker.side;
-            if (q == maker.qty) {
-                opp.remove(pool_, mi, key);
-                pool_.release(mi);
-            } else {
-                opp.reduce(pool_, mi, key, q);
-            }
+            const bool show_more = take(opp, mi, key, q);
             emit(static_cast<const Event&>(e));
+            if (LE_UNLIKELY(show_more)) replenish(opp, mi, key, c, emit);
         }
         if (taker.qty == 0) {
             pool_.release(i);
         } else if (may_rest && !self_trade) {
+            Event e = event_for(EventType::Rested, c, taker);
+            if (LE_UNLIKELY(taker.iceberg)) {
+                e.qty = std::min(hidden_[i].tip, taker.qty);
+                hidden_[i].qty = taker.qty - e.qty;
+                taker.qty = e.qty;
+            }
             book.side(taker.side).append(pool_, i, price_to_key(taker.side, taker.price));
-            emit(static_cast<const Event&>(event_for(EventType::Rested, c, taker)));
+            emit(static_cast<const Event&>(e));
         } else {
             Event e = event_for(EventType::Canceled, c, taker);
             e.leaves = 0;
@@ -186,16 +223,53 @@ private:
         }
     }
 
+    // Remove q traded shares from resting order i. Returns true when only its
+    // visible part is gone: then the caller reports the trade and calls replenish.
+    LE_INLINE bool take(SideLadder& side, OrderIdx i, std::int32_t key, Qty q) {
+        if (q != pool_[i].qty) {
+            side.reduce(pool_, i, key, q);
+            return false;
+        }
+        if (hidden_qty(i) != 0) return true;
+        side.remove(pool_, i, key);
+        pool_.release(i);
+        return false;
+    }
+
+    // Show the next tip of an iceberg. It gets a new id and goes to the back of
+    // the queue: only shares that everybody can see may keep a good place.
+    template <class Emit>
+    LE_COLD void replenish(SideLadder& side, OrderIdx i, std::int32_t key, const Command& c,
+                           Emit& emit) {
+        OrderNode& n = pool_[i];
+        Hidden& h = hidden_[i];
+        const Qty tip = std::min(h.tip, h.qty);
+        h.qty -= tip;
+        const OrderId old_id = n.id;
+        n.id = next_id(i);
+        side.requeue(pool_, i, key, tip);
+        Event e = event_for(EventType::Replenished, c, n);
+        e.order_id = old_id;
+        e.other_id = n.id;
+        e.leaves = tip + h.qty;
+        emit(static_cast<const Event&>(e));
+    }
+
     // FOK needs the answer before touching anything. It walks orders, not just
     // level totals, because reaching our own order would stop the match.
+    // Hidden shares trade after everything visible at their price, so they do
+    // not help when our own order is in that level.
     bool can_fill(const SideLadder& opp, std::int32_t limit, Qty want, OwnerId owner) const {
         std::uint64_t got = 0;
         opp.for_each([&](std::int32_t key, const Level& l) {
             if (key < limit) return false;
+            std::uint64_t hidden = 0;
             for (OrderIdx i = l.head; i != kNil && got < want; i = pool_[i].next) {
                 if (pool_[i].owner == owner) return false;
                 got += pool_[i].qty;
+                hidden += hidden_qty(i);
             }
+            got += hidden;
             return got < want;
         });
         return got >= want;
@@ -207,6 +281,7 @@ private:
         if (i == kNil) return reject(c, Reason::UnknownOrder, emit);
         const OrderNode& n = pool_[i];
         Event e = event_for(EventType::Canceled, c, n);
+        e.qty += hidden_qty(i);
         e.leaves = 0;
         e.reason = Reason::UserRequest;
         e.on_book = 1;
@@ -223,14 +298,19 @@ private:
         if (c.price <= 0 || c.price > kMaxPrice || c.price % kPennyTick != 0)
             return reject(c, Reason::BadPrice, emit);
         OrderNode& n = pool_[i];
+        if (LE_UNLIKELY(n.iceberg) && tip_too_small(c.qty, hidden_[i].tip))
+            return reject(c, Reason::BadDisplay, emit);
         Book& book = books_[n.symbol];
         const std::int32_t key = price_to_key(n.side, n.price);
 
-        if (c.price == n.price && c.qty <= n.qty) {  // smaller only: keep priority
-            const Qty removed = n.qty - c.qty;
+        if (c.price == n.price && c.qty <= n.qty + hidden_qty(i)) {  // smaller only: keep priority
+            // An iceberg gives up hidden shares first, visible ones only after that.
+            const Qty removed = n.qty > c.qty ? n.qty - c.qty : 0;
             if (removed) book.side(n.side).reduce(pool_, i, key, removed);
+            if (LE_UNLIKELY(n.iceberg)) hidden_[i].qty = c.qty - n.qty;
             Event e = event_for(EventType::Reduced, c, n);
             e.qty = removed;
+            e.leaves = c.qty;
             return emit(static_cast<const Event&>(e));
         }
         // Anything else loses its place, exactly like cancel + new, but atomic.
@@ -243,11 +323,149 @@ private:
         e.order_id = old_id;
         e.other_id = n.id;
         emit(static_cast<const Event&>(e));
-        match_and_rest(book, i, limit_key(n.side, n.price, OrdType::Limit), c, emit, true);
+        const std::int32_t limit = LE_UNLIKELY(in_auction_[n.symbol])
+                                       ? kMatchNothing
+                                       : limit_key(n.side, n.price, OrdType::Limit);
+        match_and_rest(book, i, limit, c, emit, true);
+    }
+
+    // ------------------------------------------------------------- auctions
+
+    template <class Emit>
+    LE_COLD void on_start_auction(const Command& c, Emit& emit) {
+        Reason bad = validate_operator(c, books_.size());
+        if (bad == Reason::None && in_auction_[c.symbol]) bad = Reason::NotAllowed;
+        if (bad != Reason::None) return reject(c, bad, emit);
+        in_auction_[c.symbol] = 1;
+        emit(static_cast<const Event&>(auction_event(EventType::AuctionStarted, c)));
+    }
+
+    template <class Emit>
+    LE_COLD void on_uncross(const Command& c, Emit& emit) {
+        Reason bad = validate_operator(c, books_.size());
+        if (bad == Reason::None && !in_auction_[c.symbol]) bad = Reason::NotAllowed;
+        if (bad != Reason::None) return reject(c, bad, emit);
+        const Cross cross = find_cross(books_[c.symbol]);
+        SideLadder& asks = books_[c.symbol].side(Side::Sell);
+        SideLadder& bids = books_[c.symbol].side(Side::Buy);
+        // Best price first, then queue order, on both sides at once. Every pair
+        // trades at the one auction price, also two orders of the same owner.
+        for (std::uint64_t left = cross.volume; left != 0;) {
+            const std::int32_t ask_key = asks.best_key(), bid_key = bids.best_key();
+            const OrderIdx si = asks.best_level().head, bi = bids.best_level().head;
+            const OrderNode& sell = pool_[si];
+            const OrderNode& buy = pool_[bi];
+            const Qty q = std::min(sell.qty, buy.qty);
+            left -= q;
+            Event e = auction_event(EventType::Trade, c);
+            e.auction = 1;
+            e.order_id = sell.id;
+            e.other_id = buy.id;
+            e.owner = sell.owner;
+            e.other_owner = buy.owner;
+            e.side = Side::Sell;
+            e.price = cross.price;
+            e.qty = q;
+            e.leaves = sell.qty - q;
+            e.other_leaves = buy.qty - q;
+            const bool more_ask = take(asks, si, ask_key, q);
+            const bool more_bid = take(bids, bi, bid_key, q);
+            emit(static_cast<const Event&>(e));
+            if (more_ask) replenish(asks, si, ask_key, c, emit);
+            if (more_bid) replenish(bids, bi, bid_key, c, emit);
+        }
+        in_auction_[c.symbol] = 0;
+        Event e = auction_event(EventType::Uncrossed, c);
+        e.price = cross.price;
+        e.qty = static_cast<Qty>(
+            std::min<std::uint64_t>(cross.volume, std::numeric_limits<Qty>::max()));
+        emit(static_cast<const Event&>(e));
+    }
+
+    static Event auction_event(EventType t, const Command& c) noexcept {
+        Event e;
+        e.type = t;
+        e.token = c.token;
+        e.ts = c.ts;
+        e.owner = c.owner;
+        e.symbol = c.symbol;
+        return e;
+    }
+
+    // Reads one side level by level, best first. When no level is left, the
+    // price becomes one that can never cross: no special case for the caller.
+    class LevelWalk {
+    public:
+        LevelWalk(const MatchingEngine& e, const Book& b, Side s)
+            : engine_(e), ladder_(b.side(s)), side_(s) {
+            if (!ladder_.empty()) key_ = ladder_.best_key();
+            read(ladder_.empty() ? nullptr : &ladder_.best_level());
+        }
+        void next() { read(ladder_.next_worse(key_)); }
+
+        Price price = 0;
+        std::uint64_t left = 0;  // shares, visible + hidden, that found no partner yet
+
+    private:
+        void read(const Level* l) {
+            left = 0;
+            if (!l) return void(price = side_ == Side::Buy ? 0 : kMaxPrice + kPennyTick);
+            price = key_to_price(side_, key_);
+            left = l->qty;
+            for (OrderIdx i = l->head; i != kNil; i = engine_.pool_[i].next)
+                left += engine_.hidden_qty(i);
+        }
+        const MatchingEngine& engine_;
+        const SideLadder& ladder_;
+        Side side_;
+        std::int32_t key_ = 0;
+    };
+
+    struct Cross {
+        Price price = 0;
+        std::uint64_t volume = 0;
+    };
+    // The auction price: most shares traded, then fewest shares left over at
+    // that price, then the middle of the prices that are still equal (rounded
+    // down to a cent).
+    Cross find_cross(const Book& book) const {
+        LevelWalk bid(*this, book, Side::Buy), ask(*this, book, Side::Sell);
+        // Pair the highest bids with the lowest asks while they agree on a price.
+        // The last pair that agrees gives the most volume, and every price
+        // between its two limits, lo..hi, reaches that volume.
+        std::uint64_t volume = 0;
+        Price lo = 0, hi = 0;
+        while (bid.price >= ask.price) {
+            lo = ask.price;
+            hi = bid.price;
+            const std::uint64_t q = std::min(bid.left, ask.left);
+            volume += q;
+            if ((bid.left -= q) == 0) bid.next();
+            if ((ask.left -= q) == 0) ask.next();
+        }
+        if (volume == 0) return {};
+
+        // bid and ask now stand on the first shares without a partner, and
+        // bid.price < ask.price. Strictly between them nobody is left over.
+        Price from = std::max(lo, bid.price + kPennyTick);
+        Price to = std::min(hi, ask.price - kPennyTick);
+        if (from > to) {
+            // No such price. Take the side with fewer left over; when equal,
+            // both. The same shares are left over up to the next worse level.
+            const bool at_bid = bid.price >= lo && (ask.price > hi || bid.left <= ask.left);
+            const bool at_ask = ask.price <= hi && (bid.price < lo || ask.left <= bid.left);
+            from = ask.price;
+            to = bid.price;
+            if (at_bid) bid.next(), from = std::max(lo, bid.price + kPennyTick);
+            if (at_ask) ask.next(), to = std::min(hi, ask.price - kPennyTick);
+        }
+        return {from + (to - from) / (2 * kPennyTick) * kPennyTick, volume};
     }
 
     OrderPool pool_;
+    MappedArray<Hidden> hidden_;
     std::vector<Book> books_;
+    std::vector<std::uint8_t> in_auction_;  // per symbol
     std::uint32_t id_counter_ = 0;
 };
 

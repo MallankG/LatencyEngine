@@ -25,26 +25,56 @@ inline Stock8 pad_ticker(const std::string& name) {
 // ITCH calls the stock number "locate". 0 means "no stock", so shift by one.
 constexpr SymbolId locate_of(SymbolId symbol) noexcept { return static_cast<SymbolId>(symbol + 1); }
 
-// Writes at most one message and returns its size, 0 if the event is private.
-// The public feed shows only changes to RESTING orders. A Replaced becomes a
-// delete here, and the new order appears with its own Rested event.
-LE_INLINE std::size_t encode_event(std::uint8_t* out, const Event& e,
-                                   const std::vector<Stock8>& names,
-                                   std::uint64_t& match_no) noexcept {
+// Calls put(message, length) for every public message this event causes. Most
+// events cause one or none; auction events cause two.
+// The public feed shows only changes to RESTING orders, and only their visible
+// shares. A Replaced becomes a delete here, and the new order appears with its
+// own Rested event.
+template <class Put>
+LE_INLINE void encode_event(const Event& e, const std::vector<Stock8>& names,
+                            std::uint64_t& match_no, Put&& put) {
+    std::uint8_t m[itch::kMaxMessage];
+    std::size_t len = 0;
     const SymbolId loc = locate_of(e.symbol);
     switch (e.type) {
         case EventType::Rested:
-            return itch::encode_add(out, loc, e.order_id, e.side, e.qty, names[e.symbol].data(),
-                                    e.price, e.ts);
+            len = itch::encode_add(m, loc, e.order_id, e.side, e.qty, names[e.symbol].data(),
+                                   e.price, e.ts);
+            break;
+        case EventType::Replenished:  // a new order to everyone else: do not reveal the link
+            len = itch::encode_add(m, loc, e.other_id, e.side, e.qty, names[e.symbol].data(),
+                                   e.price, e.ts);
+            break;
         case EventType::Trade:
-            return itch::encode_execute(out, loc, e.order_id, e.qty, ++match_no, e.ts);
+            ++match_no;
+            if (LE_LIKELY(!e.auction)) {  // only the maker was on the book
+                len = itch::encode_execute(m, loc, e.order_id, e.qty, match_no, e.ts);
+                break;
+            }
+            // Both orders were on the book. The same match number ties them together.
+            len = itch::encode_execute_with_price(m, loc, e.order_id, e.qty, match_no, e.price, e.ts);
+            put(m, len);
+            len = itch::encode_execute_with_price(m, loc, e.other_id, e.qty, match_no, e.price, e.ts);
+            break;
         case EventType::Canceled:
-            return e.on_book ? itch::encode_delete(out, loc, e.order_id, e.ts) : 0;
+            if (e.on_book) len = itch::encode_delete(m, loc, e.order_id, e.ts);
+            break;
         case EventType::Reduced:
-            return e.qty ? itch::encode_cancel(out, loc, e.order_id, e.qty, e.ts) : 0;
-        case EventType::Replaced: return itch::encode_delete(out, loc, e.order_id, e.ts);
-        default: return 0;
+            if (e.qty) len = itch::encode_cancel(m, loc, e.order_id, e.qty, e.ts);
+            break;
+        case EventType::Replaced: len = itch::encode_delete(m, loc, e.order_id, e.ts); break;
+        case EventType::AuctionStarted:
+            len = itch::encode_trading_action(m, loc, names[e.symbol].data(), 'Q', e.ts);
+            break;
+        case EventType::Uncrossed:  // sent even when nothing traded: it says the auction is over
+            len = itch::encode_cross(m, loc, names[e.symbol].data(), e.qty, e.price, ++match_no,
+                                     e.ts);
+            put(m, len);
+            len = itch::encode_trading_action(m, loc, names[e.symbol].data(), 'T', e.ts);
+            break;
+        default: break;
     }
+    if (len) put(m, len);
 }
 
 }  // namespace le
