@@ -39,7 +39,7 @@ An incoming order is never shown before it rests. The public sees the resting or
 
 ## Why
 
-The events describe exactly what the engine did, in order. The publisher (`encode_event` in [itch_encode.hpp](../../../include/le/exchange/itch_encode.hpp)) turns each into zero or one message and keeps no memory of earlier events. A receiver that applies the messages one by one always has a correct book.
+The events describe exactly what the engine did, in order. The publisher (`encode_event` in [itch_encode.hpp](../../../include/le/exchange/itch_encode.hpp)) turns each into zero or one message ([auctions](024-auctions.md) need two) and keeps no memory of earlier events. A receiver that applies the messages one by one always has a correct book.
 
 ## What it costs us
 

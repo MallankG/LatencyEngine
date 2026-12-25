@@ -120,7 +120,7 @@ private:
             pool_.release(i);
             return void(++stats_.inconsistent);
         }
-        pool_[i] = OrderNode{id, kNil, kNil, price, qty, 0, s, side, 0};
+        pool_[i] = OrderNode{id, kNil, kNil, price, qty, 0, s, side, false};
         if (LE_UNLIKELY(!books_[s])) books_[s] = std::make_unique<Book>();
         books_[s]->side(side).append(pool_, i, price_to_key(side, price));
     }

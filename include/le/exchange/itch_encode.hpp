@@ -52,9 +52,11 @@ LE_INLINE void encode_event(const Event& e, const std::vector<Stock8>& names,
                 break;
             }
             // Both orders were on the book. The same match number ties them together.
-            len = itch::encode_execute_with_price(m, loc, e.order_id, e.qty, match_no, e.price, e.ts);
+            len = itch::encode_execute_with_price(m, loc, e.order_id, e.qty, match_no, e.price,
+                                                  e.ts);
             put(m, len);
-            len = itch::encode_execute_with_price(m, loc, e.other_id, e.qty, match_no, e.price, e.ts);
+            len = itch::encode_execute_with_price(m, loc, e.other_id, e.qty, match_no, e.price,
+                                                  e.ts);
             break;
         case EventType::Canceled:
             if (e.on_book) len = itch::encode_delete(m, loc, e.order_id, e.ts);

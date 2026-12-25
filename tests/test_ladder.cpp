@@ -20,7 +20,7 @@ public:
     OrderIdx add(Price price, Qty qty) {
         const OrderIdx i = pool_.allocate();
         if (i == kNil) return kNil;
-        pool_[i] = OrderNode{++next_id_, kNil, kNil, price, qty, 1, 0, side_, 0};
+        pool_[i] = OrderNode{++next_id_, kNil, kNil, price, qty, 1, 0, side_, false};
         const std::int32_t key = price_to_key(side_, price);
         ladder.append(pool_, i, key);
         model_[key].push_back(i);
@@ -218,7 +218,7 @@ TEST(Book, BboReportsBothSides) {
     EXPECT_EQ(book.bbo(), Bbo{});
     const auto add = [&](Side s, Price p, Qty q) {
         const OrderIdx i = pool.allocate();
-        pool[i] = OrderNode{1, kNil, kNil, p, q, 1, 0, s, 0};
+        pool[i] = OrderNode{1, kNil, kNil, p, q, 1, 0, s, false};
         book.side(s).append(pool, i, price_to_key(s, p));
     };
     add(Side::Buy, 9900, 5);

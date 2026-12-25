@@ -906,7 +906,9 @@ TEST(MatchingState, HashIsRepeatableAndNoticesEveryDifference) {
         MatchingEngine e(1, 16);
         OrderId id = 0;
         e.process(hit, [](const Event&) {});
-        e.process(i, [&](const Event& ev) { id = ev.type == EventType::Rested ? ev.order_id : id; });
+        e.process(i, [&](const Event& ev) {
+            if (ev.type == EventType::Rested) id = ev.order_id;
+        });
         EXPECT_NE(id, 0U);
         return e.state_hash();
     };

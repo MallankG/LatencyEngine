@@ -199,3 +199,5 @@ Each page has the same parts: problem, options, choice, why, what it costs, when
 | 020 | [Header-only](decisions/020-header-only.md) | The compiler sees everything |
 | 021 | [Kernel sockets](decisions/021-kernel-sockets.md) | Works anywhere; bypass is future work |
 | 022 | [Differential testing](decisions/022-differential-testing.md) | A simple engine checks the fast one |
+| 023 | [Iceberg orders](decisions/023-iceberg-orders.md) | Hidden size in a second array; next tip goes to the back |
+| 024 | [Auctions](decisions/024-auctions.md) | One price, most shares; the middle when prices are equal |

@@ -17,7 +17,7 @@ public:
         : pool_(max_orders),
           hidden_(static_cast<std::size_t>(max_orders) + 1, Pages::Prefault),
           books_(n_symbols),
-          in_auction_(n_symbols) {}
+          phase_(n_symbols) {}
 
     // `emit(const Event&)` is a template parameter, not std::function or a
     // virtual, so the compiler can inline it.
@@ -27,17 +27,15 @@ public:
             case CmdType::New: return on_new(c, emit);
             case CmdType::Cancel: return on_cancel(c, emit);
             case CmdType::Replace: return on_replace(c, emit);
-            case CmdType::StartAuction: return on_start_auction(c, emit);
-            case CmdType::Uncross: return on_uncross(c, emit);
+            default: return on_operator(c, emit);
         }
-        reject(c, Reason::BadType, emit);
     }
 
     const Book& book(SymbolId s) const noexcept { return books_[s]; }
     std::size_t symbols() const noexcept { return books_.size(); }
     const OrderPool& pool() const noexcept { return pool_; }
     // During an auction nothing matches, so the book may be crossed.
-    bool in_auction(SymbolId s) const noexcept { return in_auction_[s] != 0; }
+    bool in_auction(SymbolId s) const noexcept { return phase_[s] == Phase::Auction; }
 
     // Fingerprint of every resting order in priority order. Two engines with
     // the same hash hold the same book, including ids and queue positions.
@@ -49,7 +47,7 @@ public:
             h ^= h >> 29;
         };
         for (std::size_t s = 0; s < books_.size(); ++s) {
-            mix(in_auction_[s]);
+            mix(static_cast<std::uint64_t>(phase_[s]));
             for (const auto& side : books_[s].sides) {
                 mix(s + 1);
                 side.for_each([&](std::int32_t key, const Level& l) {
@@ -73,11 +71,14 @@ public:
 private:
     // The invisible half of an iceberg, one entry per pool slot. Kept outside
     // OrderNode so that the node stays 32 bytes and plain orders, which are
-    // nearly all orders, never load it. Valid only while node.iceberg is 1.
+    // nearly all orders, never load it. Valid only while node.iceberg is true.
     struct Hidden {
         Qty qty;  // shares not shown yet; 0 when only the last tip is left
         Qty tip;  // how many to show at a time
     };
+    // An enum, not a byte: the compiler must assume that a write through a byte
+    // may change anything, and would then reload values it already has.
+    enum class Phase : std::uint8_t { Trading, Auction };
     // A key better than every real price: no resting order is good enough.
     static constexpr std::int32_t kMatchNothing = std::numeric_limits<std::int32_t>::max();
 
@@ -142,7 +143,7 @@ private:
         Book& book = books_[c.symbol];
         const SideLadder& opp = book.side(opposite(c.side));
         std::int32_t limit = limit_key(c.side, c.price, c.ord);
-        if (LE_UNLIKELY(in_auction_[c.symbol])) {
+        if (LE_UNLIKELY(in_auction(c.symbol))) {
             // The other types are about trading right now, and nothing trades now.
             if (c.ord != OrdType::Limit) return reject(c, Reason::AuctionOnly, emit);
             limit = kMatchNothing;
@@ -158,9 +159,9 @@ private:
         if (LE_UNLIKELY(i == kNil)) return reject(c, Reason::BookFull, emit);
         OrderNode& n = pool_[i];
         n = OrderNode{next_id(i), kNil,    kNil,   c.ord == OrdType::Market ? 0 : c.price,
-                      c.qty,      c.owner, c.symbol, c.side, 0};
+                      c.qty,      c.owner, c.symbol, c.side, false};
         if (LE_UNLIKELY(c.display != 0 && c.display < c.qty)) {
-            n.iceberg = 1;
+            n.iceberg = true;
             hidden_[i] = {0, c.display};  // split when it rests; it matches with full size
         }
         emit(static_cast<const Event&>(event_for(EventType::Accepted, c, n)));
@@ -323,7 +324,7 @@ private:
         e.order_id = old_id;
         e.other_id = n.id;
         emit(static_cast<const Event&>(e));
-        const std::int32_t limit = LE_UNLIKELY(in_auction_[n.symbol])
+        const std::int32_t limit = LE_UNLIKELY(in_auction(n.symbol))
                                        ? kMatchNothing
                                        : limit_key(n.side, n.price, OrdType::Limit);
         match_and_rest(book, i, limit, c, emit, true);
@@ -332,18 +333,25 @@ private:
     // ------------------------------------------------------------- auctions
 
     template <class Emit>
-    LE_COLD void on_start_auction(const Command& c, Emit& emit) {
+    LE_COLD void on_operator(const Command& c, Emit& emit) {
+        if (c.type == CmdType::StartAuction) return on_start_auction(c, emit);
+        if (c.type == CmdType::Uncross) return on_uncross(c, emit);
+        reject(c, Reason::BadType, emit);
+    }
+
+    template <class Emit>
+    void on_start_auction(const Command& c, Emit& emit) {
         Reason bad = validate_operator(c, books_.size());
-        if (bad == Reason::None && in_auction_[c.symbol]) bad = Reason::NotAllowed;
+        if (bad == Reason::None && in_auction(c.symbol)) bad = Reason::NotAllowed;
         if (bad != Reason::None) return reject(c, bad, emit);
-        in_auction_[c.symbol] = 1;
+        phase_[c.symbol] = Phase::Auction;
         emit(static_cast<const Event&>(auction_event(EventType::AuctionStarted, c)));
     }
 
     template <class Emit>
-    LE_COLD void on_uncross(const Command& c, Emit& emit) {
+    void on_uncross(const Command& c, Emit& emit) {
         Reason bad = validate_operator(c, books_.size());
-        if (bad == Reason::None && !in_auction_[c.symbol]) bad = Reason::NotAllowed;
+        if (bad == Reason::None && !in_auction(c.symbol)) bad = Reason::NotAllowed;
         if (bad != Reason::None) return reject(c, bad, emit);
         const Cross cross = find_cross(books_[c.symbol]);
         SideLadder& asks = books_[c.symbol].side(Side::Sell);
@@ -374,7 +382,7 @@ private:
             if (more_ask) replenish(asks, si, ask_key, c, emit);
             if (more_bid) replenish(bids, bi, bid_key, c, emit);
         }
-        in_auction_[c.symbol] = 0;
+        phase_[c.symbol] = Phase::Trading;
         Event e = auction_event(EventType::Uncrossed, c);
         e.price = cross.price;
         e.qty = static_cast<Qty>(
@@ -465,7 +473,7 @@ private:
     OrderPool pool_;
     MappedArray<Hidden> hidden_;
     std::vector<Book> books_;
-    std::vector<std::uint8_t> in_auction_;  // per symbol
+    std::vector<Phase> phase_;  // per symbol
     std::uint32_t id_counter_ = 0;
 };
 
