@@ -461,7 +461,7 @@ We assume a trusted network, a clock that is good enough for time stamps (matchi
 | WEB-5 | Made-up data and estimates always say so on the screen | `frontend/tests/e2e` |
 | WEB-6 | It works on a phone, with a keyboard, in light and dark | `frontend/tests/e2e` runs as computer and as phone |
 | WEB-7 | The replay switches between demo data and a past Nasdaq day. It reads Nasdaq's packed files directly, also when only the first part was downloaded | `ItchCut.*` and `frontend/tests/e2e` |
-| WEB-8 | A visitor sees messages travel, get lost and be repaired, and can cause it with one click. Six guided things to try show every main feature | `frontend/tests/e2e` |
+| WEB-8 | A visitor sees messages travel, get lost and be repaired, and can cause it with one click. A first visit starts with a short walkthrough that can be skipped, and six guided things to try show every main feature | `frontend/tests/e2e` |
 
 ## 15. Future work
 

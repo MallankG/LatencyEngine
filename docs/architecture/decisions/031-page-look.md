@@ -18,6 +18,8 @@ shadcn/ui in `frontend/src/components/ui`, with our own colours: blue buys, red 
 
 The **live map** draws dots from the engine's own counters: how many packets were sent, lost and sent again since the last update. It is slowed down and draws only a few dots when there are many, and it says so. A real message needs about a millisecond here, which nobody could follow.
 
+A first visit starts with a **walkthrough** of six stops, with a Skip button. It is the browser's own `<dialog>`, so the keyboard, Esc and screen readers work without a package.
+
 ## Why
 
 A visitor understands "two cables, so losing one is fine" after one click on a cable. Reading it takes longer and is forgotten faster.

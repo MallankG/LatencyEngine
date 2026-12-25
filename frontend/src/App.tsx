@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Code, Moon, Sun } from 'lucide-react'
+import { Code, Moon, Route, Sun } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { useEngine } from './engine/useEngine'
 import { Toasts, useToasts } from './parts/Toasts'
+import { Tour } from './parts/Tour'
+import { rememberTour, tourSeen } from './seen'
 import { HowItWorks } from './tabs/HowItWorks'
 import { Replay } from './tabs/Replay'
 import { freshSetup, Simulator, type Setup } from './tabs/Simulator'
@@ -25,6 +27,8 @@ export function App() {
   const [setup, setSetup] = useState<Setup>(freshSetup)
   const [theme, switchTheme] = useTheme()
   const toasts = useToasts()
+  const [touring, setTouring] = useState(() => !tourSeen())
+  const endTour = useCallback(() => { rememberTour(); setTouring(false) }, [])
   const asked = useRef(0)
 
   useEffect(() => {
@@ -60,7 +64,7 @@ export function App() {
       <header className="sticky top-0 z-40 border-b bg-background/90 backdrop-blur">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2.5">
           <h1 className="flex items-center gap-2 text-lg font-extrabold"><img src="/icon.svg" alt="" className="size-6" />LatencyEngine</h1>
-          <nav aria-label="Pages" className="flex rounded-lg bg-muted p-1 max-sm:order-last max-sm:w-full">
+          <nav id="pages" aria-label="Pages" className="flex rounded-lg bg-muted p-1 max-sm:order-last max-sm:w-full">
             {tabs.map((t) => (
               <a key={t.id} href={`#${t.id}`} aria-current={t.id === tab ? 'page' : undefined} onClick={() => setSpot('')}
                 className={cn('rounded-md px-3 py-1.5 text-center text-sm font-semibold whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground max-sm:flex-1 max-sm:px-1', t.id === tab && 'bg-background text-foreground shadow-sm')}>
@@ -69,7 +73,8 @@ export function App() {
             ))}
           </nav>
           <div className="ml-auto flex gap-1">
-            <Button asChild variant="ghost" size="sm"><a href="https://github.com/MallankG/LatencyEngine"><Code />Code</a></Button>
+            <Button variant="ghost" size="sm" onClick={() => { setTouring(true); location.hash = 'simulator' }}><Route /><span className="max-sm:sr-only">Walkthrough</span></Button>
+            <Button asChild variant="ghost" size="sm"><a href="https://github.com/MallankG/LatencyEngine"><Code /><span className="max-sm:sr-only">Code</span></a></Button>
             <Button variant="ghost" size="icon-sm" aria-label={theme === 'dark' ? 'Light colours' : 'Dark colours'} onClick={switchTheme}>{theme === 'dark' ? <Sun /> : <Moon />}</Button>
           </div>
         </div>
@@ -88,6 +93,7 @@ export function App() {
           <HowItWorks engine={engine} onTry={point} />
         )}
       </main>
+      {touring && tab === 'simulator' && engine.sim && !engine.broken && <Tour onEnd={endTour} />}
       <Toasts list={toasts.list} />
     </>
   )

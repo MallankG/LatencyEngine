@@ -135,7 +135,7 @@ export function Simulator({ engine, spot, onSpot, setup, onSetup, toast }: Props
           <Book bids={sim.bids} asks={sim.asks} mine={sim.user.orders} maker={sim.maker} onPick={(p) => setPicked({ price: p })} />
         </Panel>
         <div className="grid min-w-0 gap-4 max-md:order-2">
-          <Panel title="Price" icon={<ChartCandlestick />}>
+          <Panel id="price" title="Price" icon={<ChartCandlestick />}>
             <Chart candles={sim.candles} seconds={1} bids={sim.bids} asks={sim.asks} orders={sim.down ? [] : sim.user.orders}
               onPick={(p) => setPicked({ price: p })} onMove={(o, p) => act('sim_replace', o.id, o.left, p)} />
           </Panel>
@@ -154,7 +154,7 @@ export function Simulator({ engine, spot, onSpot, setup, onSetup, toast }: Props
       </div>
 
       <h2 className="mt-6 text-2xl font-bold">Now break it</h2>
-      <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-4">
+      <div id="break" className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-4">
         <Panel title="Lose packets" icon={<PackageX />} id="packets" spot={spot}>
           <p className={lead}>The exchange sends its messages twice, over cable A and cable B. If both copies of one get lost, the trader asks for it again.</p>
           {([0, 1] as const).map((i) => (

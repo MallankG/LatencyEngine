@@ -21,7 +21,8 @@ export function Panel({ id, title, icon, spot, aside, className, children }: Pro
         <CardTitle className="flex items-center gap-2 [&_svg]:size-4 [&_svg]:text-muted-foreground"><h2 className="flex items-center gap-2">{icon}{title}</h2></CardTitle>
         {aside && <CardAction className="-my-1.5">{aside}</CardAction>}
       </CardHeader>
-      <CardContent className="min-w-0 px-4">{children}</CardContent>
+      {/* Rows move all the time. Without this the browser scrolls the page to follow one of them. */}
+      <CardContent className="min-w-0 px-4 [overflow-anchor:none]">{children}</CardContent>
     </Card>
   )
 }

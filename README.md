@@ -67,7 +67,7 @@ It also replays a **full real Nasdaq trading day** (268.7 million messages, 8,90
 
 The same C++ also runs inside a web page, with no server behind it:
 
-- **Simulator:** trade against simulated traders, and drag your waiting orders in the price chart. A live map shows the messages between exchange and trader: unplug a cable, or switch the exchange off. Six things to try lead you through it.
+- **Simulator:** trade against simulated traders, and drag your waiting orders in the price chart. A live map shows the messages between exchange and trader: unplug a cable, or switch the exchange off. A short walkthrough and six things to try lead you through it.
 - **Nasdaq replay:** plays a market data file message by message. Switch between demo data (a made-up day) and a past Nasdaq day, which you download from Nasdaq and open in the page. Not live.
 - **How it works:** a short tour, and a check that your browser gets exactly the same result as Linux.
 

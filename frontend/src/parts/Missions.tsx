@@ -11,7 +11,7 @@ export function Missions({ done, onShow }: { done: ReadonlySet<string>; onShow: 
   const next = missions.find((m) => !done.has(m.id))
   const now = missions.find((m) => m.id === chosen && !done.has(m.id)) ?? next
   return (
-    <Panel title="Things to try" icon={<Flag />} aside={<span className="num text-sm text-muted-foreground">{done.size} of {missions.length} done</span>}>
+    <Panel id="missions" title="Things to try" icon={<Flag />} aside={<span className="num text-sm text-muted-foreground">{done.size} of {missions.length} done</span>}>
       <Progress value={(100 * done.size) / missions.length} aria-label="Things you have done" className="mb-3 h-1.5" />
       {now ? (
         <div className="flex min-h-22 items-start justify-between gap-3">

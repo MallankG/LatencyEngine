@@ -125,7 +125,7 @@ export function Wire({ sim, loss, paused, spot, state, onLoss, onPower }: Props)
     <Panel id="wire" spot={spot} title="Live wire" icon={<Cable />} aside={<span className="hidden text-sm text-muted-foreground sm:inline">Every message goes out twice. Click a cable to unplug it.</span>}>
       <div className="flex h-44 items-stretch">
         <div className={cn(node, sim.down ? 'border-destructive' : 'border-input')}>
-          <span className="flex items-center gap-1.5 font-semibold"><Server className="size-4" />Exchange</span>
+          <span className="flex items-center gap-1.5 font-semibold"><Server className="size-4 max-sm:hidden" />Exchange</span>
           <span className={cn('text-xs', sim.down ? 'font-semibold text-destructive' : 'text-muted-foreground')}>{sim.down ? 'Crashed' : sim.auction ? 'Auction' : 'Open'}</span>
           <span className="num text-xs text-muted-foreground">{count(sim.published)} sent</span>
           <Button size="sm" variant={sim.down ? 'default' : 'outline'} className="mt-1" onClick={onPower} aria-label={sim.down ? 'Power on the exchange' : 'Power off the exchange'}><Power />{sim.down ? 'On' : 'Off'}</Button>
@@ -147,7 +147,7 @@ export function Wire({ sim, loss, paused, spot, state, onLoss, onPower }: Props)
           <span className="absolute left-1/2 -translate-x-1/2 -translate-y-1/2 bg-card px-2 text-xs whitespace-nowrap text-muted-foreground" style={{ top: `${LANES[2] * 100}%` }}>Repairs</span>
         </div>
         <div className={cn(node, trouble ? 'border-destructive' : 'border-input')}>
-          <span className="flex items-center gap-1.5 font-semibold"><CandlestickChart className="size-4" />Trader</span>
+          <span className="flex items-center gap-1.5 font-semibold"><CandlestickChart className="size-4 max-sm:hidden" />Trader</span>
           <span className={cn('text-xs', trouble ? 'font-semibold text-destructive' : 'text-good')}>{state}</span>
           <span className="num text-xs text-muted-foreground">{count(sim.received)} received</span>
         </div>

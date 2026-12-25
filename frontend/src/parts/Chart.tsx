@@ -80,8 +80,11 @@ export function Chart({ candles, seconds, bids, asks, orders = [], onPick, onMov
     const r = box.current!.getBoundingClientRect()
     return { x: e.clientX - r.left, y: e.clientY - r.top }
   }
-  const drop = () => {
-    if (drag && drag.price !== drag.order.price) onMove?.(drag.order, drag.price)
+  const heldAt = (py: number) => priceAt(Math.min(Math.max(py, 0), PRICES))
+  // Use the place where it was let go: the last move may not be drawn yet.
+  const drop = (order: UserOrder, py: number) => {
+    const p = heldAt(py)
+    if (p !== order.price) onMove?.(order, p)
     setDrag(null)
   }
   const cross = onPick && level !== null && !drag && level > 0 && level < PRICES ? priceAt(level) : null
@@ -127,7 +130,7 @@ export function Chart({ candles, seconds, bids, asks, orders = [], onPick, onMov
             onPointerMove={(e) => {
               const p = where(e)
               setLevel(p.y)
-              if (drag) return setDrag({ ...drag, price: priceAt(Math.min(Math.max(p.y, 0), PRICES)) })
+              if (drag) return setDrag({ ...drag, price: heldAt(p.y) })
               const i = Math.floor(p.x / SLOT)
               setHover(seen[Math.min(i, seen.length - 1)]?.[0] ?? null)
             }}
@@ -137,7 +140,7 @@ export function Chart({ candles, seconds, bids, asks, orders = [], onPick, onMov
               const p = where(e)
               const from = down.current
               down.current = null
-              if (drag) return drop()
+              if (drag) return drop(drag.order, p.y)
               if (from && Math.hypot(p.x - from.x, p.y - from.y) < 5 && p.y < PRICES) onPick?.(priceAt(p.y))
             }}
             onPointerCancel={() => { down.current = null; setDrag(null) }}

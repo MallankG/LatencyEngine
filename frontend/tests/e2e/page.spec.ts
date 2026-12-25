@@ -16,6 +16,7 @@ async function lose(box: Locator, cable: string, percent: number) {
 let problems: string[]
 test.beforeEach(async ({ page }) => {
   problems = []
+  if (!test.info().title.startsWith('walkthrough')) await page.addInitScript(() => localStorage.setItem('tour', 'seen'))
   page.on('pageerror', (e) => problems.push(String(e)))
   page.on('console', (m) => { if (m.type() === 'error' && !m.text().includes('vercel.live')) problems.push(m.text()) })
 })
@@ -208,7 +209,7 @@ test('drag a waiting order in the chart, and pick a price there', async ({ page 
   const chart = page.getByRole('img', { name: /Price chart/ })
   const line = chart.locator('[data-order] rect')
   await expect(line).toBeVisible()
-  await line.scrollIntoViewIfNeeded()
+  await chart.evaluate((e) => e.scrollIntoView({ block: 'center' })) // not under the bar at the top
   const from = (await line.boundingBox())!
   await page.mouse.move(from.x + 20, from.y + 12)
   await page.mouse.down()
@@ -236,4 +237,51 @@ test('depth, zoom, colours and the race', async ({ page }) => {
   await page.getByRole('button', { name: 'Race them' }).click()
   await expect(page.getByRole('button', { name: 'Racing…' })).toBeDisabled()
   await expect(page.getByRole('button', { name: 'Race them' })).toBeEnabled()
+})
+
+test('walkthrough: all stops, then never again unless asked', async ({ page }) => {
+  await page.goto('/')
+  const tour = page.getByRole('dialog', { name: 'Walkthrough' })
+  await tour.getByRole('button', { name: 'Show me around' }).click()
+  for (const name of ['wire', 'book', 'price', 'break', 'pages', 'missions']) {
+    const card = tour.locator('.tour-card')
+    await expect(async () => {
+      const spot = (await page.locator(`#${name}`).boundingBox())!
+      const hole = (await tour.locator('.tour-hole').boundingBox())!
+      expect(Math.abs(hole.x + 6 - spot.x) + Math.abs(hole.y + 6 - spot.y)).toBeLessThan(3)
+      const c = (await card.boundingBox())!
+      const view = page.viewportSize()!
+      expect(c.x >= 0 && c.y >= 0 && c.x + c.width <= view.width && c.y + c.height <= view.height).toBe(true)
+      expect(spot.y, 'the spot is on the screen').toBeLessThan(view.height - 100)
+    }).toPass()
+    await tour.getByRole('button', { name: name === 'missions' ? 'Start' : 'Next' }).click()
+  }
+  await expect(tour).toBeHidden()
+  await page.reload()
+  await expect(panel(page, 'Order book')).toBeVisible()
+  await expect(tour).toBeHidden()
+  await page.getByRole('link', { name: 'How it works' }).click()
+  await page.getByRole('button', { name: 'Walkthrough' }).click()
+  await expect(tour).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(tour).toBeHidden()
+})
+
+test('walkthrough: skip', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Skip' }).click()
+  await expect(page.getByRole('dialog')).toBeHidden()
+  await panel(page, 'Your order').getByRole('button', { name: /^Buy 200/ }).click()
+  await page.reload()
+  await expect(panel(page, 'Order book')).toBeVisible()
+  await expect(page.getByRole('dialog')).toBeHidden()
+})
+
+test('the page stays where it is while trades come in', async ({ page }) => {
+  await page.goto('/')
+  await expect(panel(page, 'Trades')).toBeVisible()
+  await page.evaluate(() => document.getElementById('break')!.scrollIntoView())
+  const before = await page.evaluate(() => scrollY)
+  await page.waitForTimeout(1500) // about 15 trades
+  expect(await page.evaluate(() => scrollY)).toBe(before)
 })
