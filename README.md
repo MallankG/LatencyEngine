@@ -34,7 +34,7 @@ Measured on a shared 4-vCPU cloud machine. Conditions, tails and failures are in
 | Rebuild books from ITCH, 500,000 live orders | 8.0 million messages/s | 1.1 million/s |
 | Pass an item between threads | 9.7 ns | 195 ns (mutex) |
 
-It also reads **real Nasdaq data**. See [BENCHMARKS.md](docs/BENCHMARKS.md#real-nasdaq-data).
+It also replays a **full real Nasdaq trading day** (268.7 million messages, 8,906 stocks) in 30 to 35 seconds with no errors. See [BENCHMARKS.md](docs/BENCHMARKS.md#real-nasdaq-data).
 
 ## Run it
 

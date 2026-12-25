@@ -61,7 +61,20 @@ With only 10 stocks and 2,000 orders, prefetching made it **slower**: 33 ns with
 
 ### Real Nasdaq data
 
-The first 22.5 million messages of 30 December 2019, all 8,906 stocks: 8.7 million messages per second (115 ns each). No unreadable message, no unknown order, no contradiction.
+One full trading day, 30 December 2019: all 8,906 stocks, 268.7 million messages, 8.25 GB. It is a free sample file from [emi.nasdaq.com](https://emi.nasdaq.com/ITCH/).
+
+| | ns per message | Messages per second | Whole day |
+|---|---|---|---|
+| Two-step prefetch (two runs) | 112.5 and 131.4 | 8.9 and 7.6 million | 30 and 35 s |
+| No prefetch (one run) | 206.4 | 4.8 million | 55 s |
+
+The correctness result matters more than the speed: no unreadable message, no order we did not know, no contradiction, and **0 orders left at the end of the day**. After the close every order must be gone, so one missed message would show up here.
+
+To repeat it, download and unpack a file whose name contains `ITCH50`, then:
+
+```bash
+./build/apps/le_itch_replay --file=data/12302019.itch --max-orders=16000000
+```
 
 ## Queue between two threads
 
