@@ -41,7 +41,7 @@ These are acceptable for a demo. For a real system, the first steps would be enc
 
 ## The web page
 
-It is only files: no server code, no login, no database, no cookies, no tracking. The engine runs inside the visitor's browser, and a market data file that somebody opens is read there and sent nowhere.
+It is only files: no server code, no login, no database, no cookies, no tracking. The browser keeps two settings: light or dark colours, and that the walkthrough was shown. The engine runs inside the visitor's browser, and a market data file that somebody opens is read there and sent nowhere.
 
 - WebAssembly keeps the C++ in its own memory. A bug could stop the page, but not read the visitor's files.
 - An opened file is untrusted: every length is checked before use, with tests on damaged files. Names from it are shown as text, limited to letters, digits and dots.

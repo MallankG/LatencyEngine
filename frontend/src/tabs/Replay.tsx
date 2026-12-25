@@ -1,8 +1,14 @@
-import { useState } from 'react'
+import { useState, type CSSProperties } from 'react'
+import { BookOpen, Bot, ChartCandlestick, Cpu, FolderOpen, Info, ListOrdered, Pause, Play, SkipForward } from 'lucide-react'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Toggle } from '@/components/ui/toggle'
 import type { Engine } from '../engine/useEngine'
 import { clock, count, dayOfFile, dollars, middle, price, profit, shares } from '../format'
 import { Book } from '../parts/Book'
 import { Chart } from '../parts/Chart'
+import { Moving } from '../parts/Moving'
 import { Panel } from '../parts/Panel'
 import { OpenDay } from '../parts/OpenDay'
 import type { Source } from '../engine/types'
@@ -17,7 +23,7 @@ export function Replay({ engine }: { engine: Engine }) {
   // older state can move the slider back between the browser's "input" and
   // "change" events, and the second event would undo the jump.
   const [wanted, setWanted] = useState({ no: 0, time: 0 })
-  if (!r) return <p className="empty loading">Preparing the day…</p>
+  if (!r) return <p className="py-20 text-center text-muted-foreground">Preparing the day…</p>
 
   const m = r.maker
   const source: Source = chosen ?? (r.file ? 'nasdaq' : 'demo')
@@ -26,86 +32,89 @@ export function Replay({ engine }: { engine: Engine }) {
     send({ kind: 'source', what })
   }
   const switcher = (
-    <div className="buttons source" role="group" aria-label="Data">
-      <button aria-pressed={source === 'demo'} onClick={() => choose('demo')}>Demo data</button>
-      <button aria-pressed={source === 'nasdaq'} onClick={() => choose('nasdaq')}>Past Nasdaq day</button>
+    <div className="flex w-fit rounded-lg bg-muted p-1" role="group" aria-label="Data">
+      {([['demo', 'Demo data'], ['nasdaq', 'Past Nasdaq day']] as const).map(([what, name]) => (
+        <Toggle key={what} pressed={source === what} onClick={() => choose(what)} className="px-4 data-[state=on]:bg-primary data-[state=on]:text-primary-foreground">{name}</Toggle>
+      ))}
     </div>
   )
   if (source === 'nasdaq' && !r.file)
     return (
-      <>
+      <div className="grid gap-4">
         {switcher}
-        <p className="banner"><b>Real market data of a past day, not live.</b> You download the day from Nasdaq, and this page plays it.</p>
-        <div className="open-day"><Panel title="Open a Nasdaq day"><OpenDay engine={engine} /></Panel></div>
-      </>
+        <Alert role="note"><Info /><AlertTitle>Real market data of a past day, not live.</AlertTitle><AlertDescription>You download the day from Nasdaq, and this page plays it.</AlertDescription></Alert>
+        <Panel title="Open a Nasdaq day" icon={<FolderOpen />} className="max-w-3xl"><OpenDay engine={engine} /></Panel>
+      </div>
     )
   const date = dayOfFile(r.file)
+  const at = r.jump < wanted.no ? wanted.time : r.time
   const hasOpening = r.start < OPEN && r.end > OPEN
   return (
-    <>
+    <div className="grid gap-4">
       {switcher}
-      <p className="banner">
-        {r.file
-          ? <><b>{date ? `Nasdaq, ${date}. Past data, not live.` : 'Past data, not live.'}</b> Your file {r.file} stays on your computer: this page does not send it anywhere.</>
-          : <><b>Made-up data, not real prices.</b> Three invented companies, written in the same file format Nasdaq uses.</>}
-      </p>
+      <Alert role="note">
+        <Info />
+        <AlertTitle>{r.file ? (date ? `Nasdaq, ${date}. Past data, not live.` : 'Past data, not live.') : 'Made-up data, not real prices.'}</AlertTitle>
+        <AlertDescription>{r.file ? `Your file ${r.file} stays on your computer: this page does not send it anywhere.` : 'Three invented companies, written in the same file format Nasdaq uses.'}</AlertDescription>
+      </Alert>
 
-      <div className="strip">
-        <div className="buttons" role="group" aria-label="Stock">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Stock">
           {r.stocks.map((s) => (
-            <button key={s.locate} aria-pressed={s.locate === r.locate} onClick={() => send({ kind: 'stock', locate: s.locate })}>{s.name}</button>
+            <Toggle key={s.locate} variant="outline" pressed={s.locate === r.locate} onClick={() => send({ kind: 'stock', locate: s.locate })} className="px-4 font-semibold data-[state=on]:border-primary data-[state=on]:bg-primary/15">{s.name}</Toggle>
           ))}
         </div>
-        <p className="stock"><span className="big">{r.last ? price(r.last) : 'No price yet'}</span></p>
-        <p className="made">{r.trading ? 'Trading' : 'Not trading: only collecting orders'}</p>
+        <Moving key={r.locate} value={r.last} text={r.last ? price(r.last) : 'No price yet'} className="big text-4xl font-bold" />
+        <Badge variant={r.trading ? 'secondary' : 'outline'}>{r.trading ? 'Trading' : 'Not trading: only collecting orders'}</Badge>
       </div>
 
-      <div className="player">
-        <button className="strong" onClick={() => send({ kind: 'play', playing: !r.playing })}>{r.playing ? 'Pause' : 'Play'}</button>
-        <div className="buttons" role="group" aria-label="Speed">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-xl border bg-card px-4 py-3">
+        <Button className="w-24" onClick={() => send({ kind: 'play', playing: !r.playing })}>{r.playing ? <Pause /> : <Play />}{r.playing ? 'Pause' : 'Play'}</Button>
+        <div className="flex rounded-lg bg-muted p-1" role="group" aria-label="Speed">
           {[1, 10, 100].map((v) => (
-            <button key={v} aria-pressed={r.speed === v} onClick={() => send({ kind: 'speed', speed: v })}>{v}x</button>
+            <Toggle key={v} size="sm" pressed={r.speed === v} onClick={() => send({ kind: 'speed', speed: v })} className="num px-3 data-[state=on]:bg-background data-[state=on]:shadow-sm">{v}x</Toggle>
           ))}
         </div>
-        <label className="time">
-          <span><b>{clock(r.time)}</b> of {clock(r.start, false)} to {clock(r.end, false)}</span>
-          <input type="range" aria-label="Time of day" aria-valuetext={clock(r.time)} min={r.start} max={r.end} step={1} value={r.jump < wanted.no ? wanted.time : r.time}
+        <label className="time min-w-60 flex-1">
+          <span className="num text-sm text-muted-foreground [&_b]:text-lg [&_b]:text-foreground"><b>{clock(r.time)}</b> of {clock(r.start, false)} to {clock(r.end, false)}</span>
+          <input type="range" aria-label="Time of day" aria-valuetext={clock(r.time)} min={r.start} max={r.end} step={1} value={at}
+            style={{ '--at': `${(100 * (at - r.start)) / Math.max(r.end - r.start, 1)}%` } as CSSProperties}
             onChange={(e) => {
               const next = { no: Math.max(wanted.no, r.jump) + 1, time: Number(e.target.value) }
               setWanted(next)
               send({ kind: 'seek', ...next })
             }} />
         </label>
-        {hasOpening && <button onClick={() => { send({ kind: 'seek', time: OPEN - 5 }); send({ kind: 'play', playing: true }) }}>To the opening auction</button>}
+        {hasOpening && <Button variant="outline" onClick={() => { send({ kind: 'seek', time: OPEN - 5 }); send({ kind: 'play', playing: true }) }}><SkipForward />To the opening auction</Button>}
       </div>
 
-      <div className="desk">
-        <Panel title="Order book"><Book bids={r.bids} asks={r.asks} maker={m} /></Panel>
-        <div className="middle">
-          <Panel title="Price"><Chart candles={r.candles} seconds={10} /></Panel>
-          <Panel title="Trades"><Trades prints={r.prints} /></Panel>
+      <div className="grid items-start gap-4 md:grid-cols-[290px_minmax(0,1fr)] xl:grid-cols-[290px_minmax(0,1fr)_320px]">
+        <Panel title="Order book" icon={<BookOpen />}><Book bids={r.bids} asks={r.asks} maker={m} /></Panel>
+        <div className="grid min-w-0 gap-4">
+          <Panel title="Price" icon={<ChartCandlestick />}><Chart candles={r.candles} seconds={10} bids={r.bids} asks={r.asks} /></Panel>
+          <Panel title="Trades" icon={<ListOrdered />}><Trades prints={r.prints} /></Panel>
         </div>
-        <div className="side">
-          <Panel title="What the engine did">
+        <div className="side grid min-w-0 items-start gap-4 md:col-span-2 md:grid-cols-2 xl:col-span-1 xl:grid-cols-1">
+          <Panel title="What the engine did" icon={<Cpu />}>
             <dl className="facts">
               <div><dt>Messages read</dt><dd>{count(r.done)} of {count(r.messages)}</dd></div>
               <div><dt>Last auction</dt><dd>{r.auctionShares ? `${count(r.auctionShares)} at ${price(r.auctionPrice)}` : 'none yet'}</dd></div>
               <div><dt>Shares traded</dt><dd>{count(r.volume)}</dd></div>
             </dl>
-            <p className="help">The file holds no finished book, only single messages such as "order added" and "order traded". The C++ code builds the book from them.</p>
+            <p className="mt-2 text-xs text-muted-foreground">The file holds no finished book, only single messages such as "order added" and "order traded". The C++ code builds the book from them.</p>
           </Panel>
-          <Panel title="Market maker (estimate)">
+          <Panel title="Market maker (estimate)" icon={<Bot />}>
             <dl className="facts">
               <div><dt>Would buy at / sell at</dt><dd>{m.bid ? price(m.bid) : 'none'} / {m.ask ? price(m.ask) : 'none'}</dd></div>
               <div><dt>Shares it would own</dt><dd>{shares(m.position ?? 0)}</dd></div>
               <div><dt>Trades</dt><dd>{count(m.fills ?? 0)}</dd></div>
               <div><dt>Profit</dt><dd>{dollars(profit(m.cash ?? 0, m.position ?? 0, middle(r)), true)}</dd></div>
             </dl>
-            <p className="help">Only an estimate. The past cannot react to our orders, so a trade counts only when the market went past our price. Fees are left out.</p>
+            <p className="mt-2 text-xs text-muted-foreground">Only an estimate. The past cannot react to our orders, so a trade counts only when the market went past our price. Fees are left out.</p>
           </Panel>
-          {r.file && <Panel title="Open another day"><OpenDay engine={engine} /></Panel>}
+          {r.file && <Panel title="Open another day" icon={<FolderOpen />}><OpenDay engine={engine} /></Panel>}
         </div>
       </div>
-    </>
+    </div>
   )
 }
