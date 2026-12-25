@@ -81,7 +81,7 @@ A test that waits for each answer sends nothing while the system is stuck, so it
 Layout and prefetching. In the feed handler we know the next messages already, so we ask for their memory early. On real Nasdaq data that nearly halved the time per message.
 
 **Tell me about something that did not work.**
-Prefetching one step gave no reliable gain, because finding the order needs *two* memory jumps: hash table, then order. Doing it in two steps worked. On a small book it is slower, because the data is in the cache already. ([019](../docs/architecture/decisions/019-prefetching.md))
+Prefetching one step gave no reliable gain, because finding the order needs *two* memory jumps: hash table, then order. Doing it in two steps worked. On a small book it is slower, because the data is in the cache already. ([019](../docs/architecture/decisions/019-prefetch-lookahead.md))
 
 ## Correctness
 
