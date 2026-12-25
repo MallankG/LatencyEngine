@@ -4,3 +4,5 @@ compile_commands.json
 data/
 *.journal
 perf.data*
+accounts.txt
+*.itch
