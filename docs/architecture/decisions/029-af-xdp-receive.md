@@ -30,10 +30,10 @@ Both are single-producer single-consumer rings, like our [SpscQueue](008-spsc-qu
 
 | File | Job |
 |---|---|
-| [xdp_receiver.hpp](../../../include/le/net/xdp_receiver.hpp) | Memory, rings, choice of mode, `poll()` |
-| [xdp_program.hpp](../../../include/le/net/xdp_program.hpp) | The filter inside the kernel, written as a table of instructions |
-| [xdp_frame.hpp](../../../include/le/net/xdp_frame.hpp) | From raw frame to UDP payload; a pure function |
-| [xdp_veth_lab.hpp](../../../include/le/net/xdp_veth_lab.hpp) | A private toy network for the test and the benchmark |
+| [xdp_receiver.hpp](../../../engine/include/le/net/xdp_receiver.hpp) | Memory, rings, choice of mode, `poll()` |
+| [xdp_program.hpp](../../../engine/include/le/net/xdp_program.hpp) | The filter inside the kernel, written as a table of instructions |
+| [xdp_frame.hpp](../../../engine/include/le/net/xdp_frame.hpp) | From raw frame to UDP payload; a pure function |
+| [xdp_veth_lab.hpp](../../../engine/include/le/net/xdp_veth_lab.hpp) | A private toy network for the test and the benchmark |
 
 There are three modes. We try them from best to worst, and `mode()` says which one we got.
 
@@ -98,7 +98,7 @@ If the program must run without root, or the time inside our own code is much la
 
 `sudo scripts/xdp_bench.sh` builds and runs the comparison. It uses its own network namespaces and never touches a real card.
 
-In [test_xdp.cpp](../../../tests/test_xdp.cpp):
+In [test_xdp.cpp](../../../engine/tests/test_xdp.cpp):
 
 - `XdpFrame.*` needs no rights: hand-built packets, every possible truncation, random damage.
 - `Xdp.FilterAgreesWithTheParser` lets the kernel run the filter on 20,000 damaged packets and compares it with the parser.

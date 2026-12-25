@@ -27,7 +27,7 @@ The exchange must read sockets, write sockets, publish market data, keep a journ
 
 ## Choice
 
-An IO thread and a matching thread, joined by two SPSC queues ([008](008-spsc-queue.md)). Both can be pinned to a core, which means the OS may not move them. The code is in [exchange.hpp](../../../include/le/exchange/exchange.hpp).
+An IO thread and a matching thread, joined by two SPSC queues ([008](008-spsc-queue.md)). Both can be pinned to a core, which means the OS may not move them. The code is in [exchange.hpp](../../../engine/include/le/exchange/exchange.hpp).
 
 ```
               commands (SPSC, 65,536 slots)

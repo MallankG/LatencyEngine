@@ -16,7 +16,7 @@ In trading, the slow moments often come exactly when the market is busiest, whic
 
 ## Timing something that takes 50 ns
 
-A normal clock call can cost about as much as what you measure. We read the CPU's own counter instead: `rdtsc`. Code: [clock.hpp](../include/le/common/clock.hpp).
+A normal clock call can cost about as much as what you measure. We read the CPU's own counter instead: `rdtsc`. Code: [clock.hpp](../engine/include/le/common/clock.hpp).
 
 - The CPU can run instructions out of order, so it could read the timer *before* the work is finished. `lfence` stops that.
 - On modern CPUs the counter runs at a fixed speed, whatever the core's current speed. So we get time, not cycles.
@@ -24,7 +24,7 @@ A normal clock call can cost about as much as what you measure. We read the CPU'
 
 ## Storing millions of samples
 
-Keeping and sorting them all would disturb the cache we are measuring. [histogram.hpp](../include/le/common/histogram.hpp) counts values in buckets. Each doubling (128 to 255, 256 to 511, ...) is split into 128 buckets, so the error stays under 1% for small and huge values alike.
+Keeping and sorting them all would disturb the cache we are measuring. [histogram.hpp](../engine/include/le/common/histogram.hpp) counts values in buckets. Each doubling (128 to 255, 256 to 511, ...) is split into 128 buckets, so the error stays under 1% for small and huge values alike.
 
 ## Ways to fool yourself
 

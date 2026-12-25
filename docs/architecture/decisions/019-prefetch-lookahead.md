@@ -21,9 +21,9 @@ A **prefetch** is a hint that tells the CPU to start loading a cache line withou
 1. **Far** (8 messages early), `MarketBook::prefetch_far`: the hash slot of the order ID, and the headers of the stock's two ladders.
 2. **Near** (4 messages early), `MarketBook::prefetch_near`: by now the hash slot has arrived, so read it and prefetch the order it points to. For an add there is no order yet, so prefetch the price level instead.
 
-[le_itch_replay.cpp](../../../apps/le_itch_replay.cpp) has a `--prefetch=N` option: N is the far distance, N/2 the near one. The default is 8, and 0 turns it off. The live trader does not prefetch.
+[le_itch_replay.cpp](../../../engine/apps/le_itch_replay.cpp) has a `--prefetch=N` option: N is the far distance, N/2 the near one. The default is 8, and 0 turns it off. The live trader does not prefetch.
 
-See [market_book.hpp](../../../include/le/book/market_book.hpp).
+See [market_book.hpp](../../../engine/include/le/book/market_book.hpp).
 
 ## Why
 
@@ -45,7 +45,7 @@ On a quiet live feed, each packet holds one or two messages. There is no future 
 
 ## How to check it
 
-`bench_itch` compares distances 0 to 32. Run it once with the defaults (500,000 orders, 2,000 stocks) and once small:
+`bench_itch` compares distances 0 to 32. Run it once with the defaults (500,000 orders, 2,000 stocks) and once small, from the `engine/` folder:
 
 ```bash
 ./build/bench/bench_itch -1 3000000 2000 10

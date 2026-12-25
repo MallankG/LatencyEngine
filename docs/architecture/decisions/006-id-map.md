@@ -19,7 +19,7 @@ A trader rebuilding the book gets messages like "order 8412 was cancelled". The 
 
 ## Choice
 
-`IdMap` in [id_map.hpp](../../../include/le/memory/id_map.hpp).
+`IdMap` in [id_map.hpp](../../../engine/include/le/memory/id_map.hpp).
 
 - Slots are 16 bytes: key, value, padding. Four fit in a cache line.
 - The table size is the next power of two at or above twice the maximum entries. So it is never more than half full.
@@ -50,4 +50,4 @@ If you choose the IDs yourself, you need no map at all. That is exactly what the
 
 ## How to check it
 
-The `IdMap.Differential...` tests in [test_memory.cpp](../../../tests/test_memory.cpp) compare `IdMap` with a standard map under random inserts, lookups and deletes. Two of them build the hard cases on purpose: all keys collide, and a run that wraps round the end of the array. `bench_idmap` measures speed. Performance results are in [BENCHMARKS.md](../../BENCHMARKS.md).
+The `IdMap.Differential...` tests in [test_memory.cpp](../../../engine/tests/test_memory.cpp) compare `IdMap` with a standard map under random inserts, lookups and deletes. Two of them build the hard cases on purpose: all keys collide, and a run that wraps round the end of the array. `bench_idmap` measures speed. Performance results are in [BENCHMARKS.md](../../BENCHMARKS.md).

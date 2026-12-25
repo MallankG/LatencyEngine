@@ -16,7 +16,7 @@ Before, the owner of an order was the TCP connection. Anyone who could reach the
 
 ## Choice
 
-The first message must be `Login`: account number, a secret of 16 to 32 bytes, and flags. Accounts come from a text file (`--accounts`), see [accounts.hpp](../../../include/le/exchange/accounts.hpp).
+The first message must be `Login`: account number, a secret of 16 to 32 bytes, and flags. Accounts come from a text file (`--accounts`), see [accounts.hpp](../../../engine/include/le/exchange/accounts.hpp).
 
 - The **owner of an order is the account number**. It stays the same after a reconnect and after a restart.
 - **One connection per account.** A second one is refused. Throwing out the first instead would let two copies of a program fight forever.
@@ -34,7 +34,7 @@ Without an accounts file, everybody gets in with any account number. That is onl
 
 Reconnecting and restarting need an identity that lives longer than a connection. A shared secret is the smallest thing that gives one.
 
-The IO thread now keeps its own copy of every open order ([open_orders.hpp](../../../include/le/exchange/open_orders.hpp)). It finds an order by the slot number inside the order ID ([007](007-order-ids-carry-the-slot.md)), so it needs no hash table.
+The IO thread now keeps its own copy of every open order ([open_orders.hpp](../../../engine/include/le/exchange/open_orders.hpp)). It finds an order by the slot number inside the order ID ([007](007-order-ids-carry-the-slot.md)), so it needs no hash table.
 
 ## What it costs us
 
@@ -50,4 +50,4 @@ On any network you do not control. Then use TLS or a private line.
 
 ## How to check it
 
-The `Login`, `Accounts`, `Heartbeat`, `RateLimit` and `Operator` tests in [test_sessions.cpp](../../../tests/test_sessions.cpp). `Login.StatusEqualsTheBookAfterRandomTrading` compares the list with the engine's book.
+The `Login`, `Accounts`, `Heartbeat`, `RateLimit` and `Operator` tests in [test_sessions.cpp](../../../engine/tests/test_sessions.cpp). `Login.StatusEqualsTheBookAfterRandomTrading` compares the list with the engine's book.

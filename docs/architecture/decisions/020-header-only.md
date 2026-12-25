@@ -15,7 +15,7 @@ C++ compiles each `.cpp` file alone. A function that lives in another `.cpp` nor
 
 ## Choice
 
-Everything is under `include/le/`. In [CMakeLists.txt](../../../CMakeLists.txt), `le` is an `INTERFACE` library: it has no compiled file of its own, only an include path and flags. Every `.cpp` in `apps/`, `bench/` and `labs/` becomes one program with the same name. The tests are joined into one program, `le_tests`.
+Everything is under `include/le/`. In [CMakeLists.txt](../../../engine/CMakeLists.txt), `le` is an `INTERFACE` library: it has no compiled file of its own, only an include path and flags. Every `.cpp` in `apps/`, `bench/` and `labs/` becomes one program with the same name. The tests are joined into one program, `le_tests`.
 
 Hot functions are marked `LE_INLINE`, which forces inlining. Rare paths are marked `LE_COLD`, which keeps them out of the way, so the hot code stays small and close together in the instruction cache.
 

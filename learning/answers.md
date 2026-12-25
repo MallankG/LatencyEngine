@@ -74,3 +74,9 @@ Exercise 1: at $5.01, 300 shares are wanted and 400 are offered, so 300 trade. A
 1. Each call still switches into the kernel and copies the packet.
 2. The kernel must not see the new index before the frame address is written, and must not reuse a frame while we still read it.
 3. It joins the multicast group, and it catches packets that the filter leaves to the kernel, such as fragments.
+
+**15. The same code in a browser**
+1. It reads no clock, no random numbers and no pointers as values, and uses only integers. So the same commands give the same state on every machine.
+2. The page would freeze while the C++ runs, and the market would stop while the page draws.
+3. The standard says exactly which numbers `std::mt19937_64` gives, but leaves the method of the distributions to each library.
+4. The old orders in the file were placed by people who never saw ours. Being filled at our own price depends on our place in the queue, and we cannot know it.

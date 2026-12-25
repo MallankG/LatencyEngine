@@ -26,7 +26,7 @@ n is the number of levels on one side.
 
 ## Choice
 
-`SideLadder` in [side_ladder.hpp](../../../include/le/book/side_ladder.hpp) has three parts.
+`SideLadder` in [side_ladder.hpp](../../../engine/include/le/book/side_ladder.hpp) has three parts.
 
 ```
  summary_ : 1 x 64 bits      bit w set  <=>  words_[w] is not zero
@@ -86,6 +86,6 @@ The common case touches memory we already have: a bitmap word, one level, one or
 - `check_invariants()` tests I1, I2, I3, the queue links and the level totals. The fuzz tests call it throughout each run.
 - `MatchingFuzz.WildPricesHitColdPathAndRecenter` sends 20% of new orders to far-away prices.
 - `MatchingFuzz.TinyBookEmptiesOften` checks after every single command that emptying a side is safe.
-- The `Ladder` tests in [test_ladder.cpp](../../../tests/test_ladder.cpp) compare the ladder alone with a simple model. They cover the window edges, sub-penny prices and the move from cold to hot.
+- The `Ladder` tests in [test_ladder.cpp](../../../engine/tests/test_ladder.cpp) compare the ladder alone with a simple model. They cover the window edges, sub-penny prices and the move from cold to hot.
 - `recenters()` and `cold_levels()` tell you how often the slow path ran.
 - Compare with the `std::map` engine in [BENCHMARKS.md](../../BENCHMARKS.md).

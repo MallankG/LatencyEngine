@@ -1,6 +1,6 @@
 # 7. Threads without locks
 
-Code: [spsc_queue.hpp](../include/le/concurrent/spsc_queue.hpp). It is short. Every line matters.
+Code: [spsc_queue.hpp](../engine/include/le/concurrent/spsc_queue.hpp). It is short. Every line matters.
 
 ## The job
 

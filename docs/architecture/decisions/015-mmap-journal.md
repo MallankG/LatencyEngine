@@ -19,7 +19,7 @@ There are two kinds of crash. In a **process crash** our program dies but the ma
 
 ## Choice
 
-The matching thread appends each `Command` to a memory-mapped file, then runs it. `mmap` makes a file look like memory. When we copy bytes in, the kernel keeps them in its **page cache** (file data held in RAM) and writes them to disk later. The code is in [journal.hpp](../../../include/le/exchange/journal.hpp).
+The matching thread appends each `Command` to a memory-mapped file, then runs it. `mmap` makes a file look like memory. When we copy bytes in, the kernel keeps them in its **page cache** (file data held in RAM) and writes them to disk later. The code is in [journal.hpp](../../../engine/include/le/exchange/journal.hpp).
 
 - The whole file is created at startup with real disk blocks (`posix_fallocate`), and its pages are loaded then (`MAP_POPULATE`). So a full disk is found before trading, and page faults happen before trading.
 - The header holds the number of symbols, the pool size and a command count. The count goes up with a **release** store after the command is written. So after a process crash, a half-written command is never counted.

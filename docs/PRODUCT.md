@@ -2,7 +2,7 @@
 
 ## What it is
 
-LatencyEngine is a small stock exchange and a small automated trader, written in C++20 for Linux. They talk over real network protocols on one machine or on a local network. You can run the whole system with one script, change any part, and measure the effect.
+LatencyEngine is a small stock exchange and a small automated trader, written in C++20 for Linux. A web page runs the same code in the browser. They talk over real network protocols on one machine or on a local network. You can run the whole system with one script, change any part, and measure the effect.
 
 ## Who it is for
 
@@ -17,7 +17,8 @@ Low-latency ideas are often taught one at a time: a queue here, a cache trick th
 
 | You want to | You use |
 |---|---|
-| See everything run together | `scripts/demo.sh` |
+| Try it without installing anything | The web page in `frontend/` |
+| See everything run together | `engine/scripts/demo.sh` |
 | Run your own exchange, trader and load | `le_exchange`, `le_trader`, `le_loadgen` |
 | Build books from a real Nasdaq file | `le_itch_replay` |
 | Prove that a run can be repeated exactly | `le_exchange --journal=...`, then `le_journal_replay` |
@@ -25,7 +26,7 @@ Low-latency ideas are often taught one at a time: a queue here, a cache trick th
 | Start again after a crash, with the same orders | `le_exchange --recover=1` |
 | Join late without reading the whole day | `le_snapshot`, then `le_trader --snapshot=...` |
 | Run an auction | `le_admin` |
-| Learn one hardware effect at a time | The programs in `labs/` and the [learning folder](../learning/README.md) |
+| Learn one hardware effect at a time | The programs in `engine/labs/` and the [learning folder](../learning/README.md) |
 | Understand why something is built this way | The [decision pages](architecture/README.md#index-of-decisions) |
 
 ## What makes it good

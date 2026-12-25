@@ -15,7 +15,7 @@ A trader that starts late needs all resting orders. It could only ask the exchan
 
 ## Choice
 
-`le_snapshot` ([snapshot.hpp](../../../include/le/exchange/snapshot.hpp)) is an ordinary feed listener with a book. A client connects by TCP and gets the session name, the directory, every resting order as an ITCH "add" message with the best queue place first, and the number `next` of the first message that is **not** included.
+`le_snapshot` ([snapshot.hpp](../../../engine/include/le/exchange/snapshot.hpp)) is an ordinary feed listener with a book. A client connects by TCP and gets the session name, the directory, every resting order as an ITCH "add" message with the best queue place first, and the number `next` of the first message that is **not** included.
 
 The hard part is to join the snapshot and the live feed without a hole. The trader (`--snapshot`) does it in this order:
 
@@ -47,4 +47,4 @@ With hundreds of listeners that all start at the same moment. Then snapshots by 
 
 ## How to check it
 
-`Snapshot.WorksAfterTheHistoryWasOverwritten` is the case that was impossible before. `Snapshot.LateTraderHasTheSameBooks`, `Snapshot.WithoutTheServiceRetransmissionDoesTheJob` and `Snapshot.SlowAndHostileClientsDoNotHurt` cover the rest, all in [test_snapshot.cpp](../../../tests/test_snapshot.cpp). The demo starts a late trader at the end.
+`Snapshot.WorksAfterTheHistoryWasOverwritten` is the case that was impossible before. `Snapshot.LateTraderHasTheSameBooks`, `Snapshot.WithoutTheServiceRetransmissionDoesTheJob` and `Snapshot.SlowAndHostileClientsDoNotHurt` cover the rest, all in [test_snapshot.cpp](../../../engine/tests/test_snapshot.cpp). The demo starts a late trader at the end.

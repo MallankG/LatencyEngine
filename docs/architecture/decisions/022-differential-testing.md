@@ -16,7 +16,7 @@ The fast engine uses bitmaps, index links and a sliding window. It is easy to ge
 
 ## Choice
 
-`ReferenceEngine` in [reference_engine.hpp](../../../include/le/baseline/reference_engine.hpp) follows the same rules with `std::map` and `std::list`. It is slow and easy to read. `OrderFlow` in [order_flow.hpp](../../../include/le/baseline/order_flow.hpp) makes random commands from a seed. The test in [test_matching_fuzz.cpp](../../../tests/test_matching_fuzz.cpp) sends each command to both engines and compares every event, byte by byte.
+`ReferenceEngine` in [reference_engine.hpp](../../../engine/include/le/baseline/reference_engine.hpp) follows the same rules with `std::map` and `std::list`. It is slow and easy to read. `OrderFlow` in [order_flow.hpp](../../../engine/include/le/baseline/order_flow.hpp) makes random commands from a seed. The test in [test_matching_fuzz.cpp](../../../engine/tests/test_matching_fuzz.cpp) sends each command to both engines and compares every event, byte by byte.
 
 The two engines give out different order IDs, so the test keeps a translation table. At intervals it also compares the best prices and the number of live orders, and calls `check_invariants()`.
 

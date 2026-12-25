@@ -35,12 +35,13 @@ flowchart LR
 
 Two helpers run next to them. `le_snapshot` follows the feed and gives the current books to traders that join late. `le_admin` lets the market operator start and end an auction.
 
-Three smaller programs work on files:
+Four smaller programs work on files:
 
 | Program | Job |
 |---|---|
 | `le_journal_replay` | Runs a journal through a fresh engine twice and compares the results |
 | `le_itch_gen` | Writes a synthetic market data file |
+| `le_itch_cut` | Copies a few stocks out of a day file, for the web page |
 | `le_itch_replay` | Builds all books from a market data file, as fast as possible. Works with real Nasdaq ITCH 5.0 files |
 
 ## Threads
@@ -70,16 +71,17 @@ Rules:
 
 | Folder | What is inside | Depends on |
 |---|---|---|
-| [common](../../include/le/common) | Basic types, clock, histogram, thread pinning | nothing |
-| [memory](../../include/le/memory) | `MappedArray`, `OrderPool`, `IdMap` | common |
-| [concurrent](../../include/le/concurrent) | `SpscQueue` | common |
-| [book](../../include/le/book) | `SideLadder` (used by both sides), `MarketBook` (the trader's view) | memory, itch |
-| [match](../../include/le/match) | `Command`, `Event`, `MatchingEngine` | book |
-| [itch](../../include/le/itch) | Read and write ITCH messages | common |
-| [net](../../include/le/net) | Sockets, MoldUDP64, order protocol | itch, match messages |
-| [exchange](../../include/le/exchange) | The exchange, journal, event to ITCH | all above |
-| [trading](../../include/le/trading) | Trader, strategy, risk | all but the exchange itself |
-| [baseline](../../include/le/baseline) | Simple reference engine, random order flow | match messages |
+| [common](../../engine/include/le/common) | Basic types, clock, histogram, thread pinning | nothing |
+| [memory](../../engine/include/le/memory) | `MappedArray`, `OrderPool`, `IdMap` | common |
+| [concurrent](../../engine/include/le/concurrent) | `SpscQueue` | common |
+| [book](../../engine/include/le/book) | `SideLadder` (used by both sides), `MarketBook` (the trader's view) | memory, itch |
+| [match](../../engine/include/le/match) | `Command`, `Event`, `MatchingEngine` | book |
+| [itch](../../engine/include/le/itch) | Read and write ITCH messages | common |
+| [net](../../engine/include/le/net) | Sockets, MoldUDP64, order protocol | itch, match messages |
+| [exchange](../../engine/include/le/exchange) | The exchange, journal, event to ITCH | all above |
+| [trading](../../engine/include/le/trading) | Trader, strategy, risk | all but the exchange itself |
+| [demo](../../engine/include/le/demo) | A whole market in one thread and simulated time, for the browser | all without sockets and threads |
+| [baseline](../../engine/include/le/baseline) | Simple reference engine, random order flow | match messages |
 
 ## Main data structures
 
@@ -176,6 +178,27 @@ If the wish changes while a request is under way, the trader waits for the answe
 - **Stop:** the IO thread stops reading orders. The matching thread finishes what is in the queue. The remaining events are sent. Then the exchange announces the end of the session three times, because UDP can lose packets.
 - **Restart:** with `--recover=1` the exchange runs its old journal through the engine, cuts off a damaged end, cancels the orders nobody asked to keep, publishes the rest again and goes on writing to the same file. See [026](decisions/026-warm-restart.md).
 
+## The browser version
+
+`frontend/` is a web page that runs this engine without any server. See [030](decisions/030-browser-version.md).
+
+```mermaid
+flowchart LR
+  P[React page] -- clicks --> W[Web Worker]
+  W -- "state as JSON, 15 times a second" --> P
+  W <-- function calls --> B["bindings.cpp (WebAssembly)"]
+  B --> S[Simulator]
+  B --> R[Replay]
+  S --> E[MatchingEngine, ITCH, MoldUDP64 repair, MarketBook, strategy, RiskGate]
+  R --> K[MarketBook, strategy]
+```
+
+| Real code | Simulated in [demo](../../engine/include/le/demo) |
+|---|---|
+| Matching, messages, packets and their repair, order book, strategy, risk checks | Network (delay and loss), clock, traders, journal in memory |
+
+The market maker in the page is simpler than `le_trader`: when a price must change it cancels, waits, and sends a new order.
+
 ## Index of decisions
 
 Each page has the same parts: problem, options, choice, why, what it costs, when it would be wrong, and how to check it.
@@ -211,3 +234,4 @@ Each page has the same parts: problem, options, choice, why, what it costs, when
 | 027 | [Reorder buffer](decisions/027-reorder-buffer.md) | Keep early packets, ask only for the holes |
 | 028 | [Snapshot service](decisions/028-snapshot-service.md) | A separate program, no work for the exchange |
 | 029 | [AF_XDP](decisions/029-af-xdp-receive.md) | Receive packets without a system call each |
+| 030 | [Browser version](decisions/030-browser-version.md) | The same C++ as WebAssembly, in simulated time |

@@ -23,9 +23,9 @@ We want to time operations that take tens of nanoseconds. And we want to know ab
 
 ## Choice
 
-**Clock**: `ticks()`, `ticks_begin()` and `ticks_end()` in [clock.hpp](../../../include/le/common/clock.hpp). A modern CPU starts instructions out of order. The fenced versions make sure that work from before the start does not leak in, and that measured work is finished before the end stamp. `ns_per_tick()` converts ticks to nanoseconds after comparing with the OS clock for 20 ms.
+**Clock**: `ticks()`, `ticks_begin()` and `ticks_end()` in [clock.hpp](../../../engine/include/le/common/clock.hpp). A modern CPU starts instructions out of order. The fenced versions make sure that work from before the start does not leak in, and that measured work is finished before the end stamp. `ns_per_tick()` converts ticks to nanoseconds after comparing with the OS clock for 20 ms.
 
-**Summary**: `Histogram` in [histogram.hpp](../../../include/le/common/histogram.hpp). Each power of two is split into 128 equal buckets. So small and large values both have a rounding error under 1%. This is the idea behind the well-known HdrHistogram.
+**Summary**: `Histogram` in [histogram.hpp](../../../engine/include/le/common/histogram.hpp). Each power of two is split into 128 equal buckets. So small and large values both have a rounding error under 1%. This is the idea behind the well-known HdrHistogram.
 
 We report percentiles. **p99** is the value that 99% of samples do not exceed. We show p50, p90, p99, p99.9 and the maximum.
 
@@ -49,5 +49,5 @@ For anything longer than some microseconds, `clock_gettime` is good enough and e
 ## How to check it
 
 - Time an empty block. This shows the cost of measuring. Keep it in mind when you read the results.
-- `Histogram.QuantilesMatchSortedSamplesWithinOnePercent` in [test_common.cpp](../../../tests/test_common.cpp) compares the percentiles with a sorted array.
+- `Histogram.QuantilesMatchSortedSamplesWithinOnePercent` in [test_common.cpp](../../../engine/tests/test_common.cpp) compares the percentiles with a sorted array.
 - Read the conditions printed next to each result in [BENCHMARKS.md](../../BENCHMARKS.md).

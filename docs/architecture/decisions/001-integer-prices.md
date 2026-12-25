@@ -15,7 +15,7 @@ A price like $150.25 must be stored, compared and used as an array position, bil
 
 ## Choice
 
-`Price` is `std::int32_t`, in units of 1/10000 dollar. $150.25 is `1'502'500`. See [types.hpp](../../../include/le/common/types.hpp).
+`Price` is `std::int32_t`, in units of 1/10000 dollar. $150.25 is `1'502'500`. See [types.hpp](../../../engine/include/le/common/types.hpp).
 
 ## Why
 
@@ -36,4 +36,4 @@ Markets with very large prices or very small steps, such as some crypto pairs, d
 
 ## How to check it
 
-The `MatchingFuzz` tests in [test_matching_fuzz.cpp](../../../tests/test_matching_fuzz.cpp) use prices across the full range and require exact equality of every event. `Ladder.PriceLimits` in [test_ladder.cpp](../../../tests/test_ladder.cpp) uses the smallest and largest prices.
+The `MatchingFuzz` tests in [test_matching_fuzz.cpp](../../../engine/tests/test_matching_fuzz.cpp) use prices across the full range and require exact equality of every event. `Ladder.PriceLimits` in [test_ladder.cpp](../../../engine/tests/test_ladder.cpp) uses the smallest and largest prices.
