@@ -67,11 +67,11 @@ It also replays a **full real Nasdaq trading day** (268.7 million messages, 8,90
 
 The same C++ also runs inside a web page, with no server behind it:
 
-- **Simulator:** trade against simulated traders, lose packets, crash the exchange, run an auction.
+- **Simulator:** trade against simulated traders, and drag your waiting orders in the price chart. A live map shows the messages between exchange and trader: unplug a cable, or switch the exchange off. Six things to try lead you through it.
 - **Nasdaq replay:** plays a market data file message by message. Switch between demo data (a made-up day) and a past Nasdaq day, which you download from Nasdaq and open in the page. Not live.
 - **How it works:** a short tour, and a check that your browser gets exactly the same result as Linux.
 
-You need Node 22 or newer:
+It is built with React and [shadcn/ui](https://ui.shadcn.com). You need Node 22 or newer:
 
 ```bash
 cd frontend && npm ci && npm run dev
@@ -246,7 +246,7 @@ npm test && npx playwright install chromium && npm run e2e
 | `engine/labs/` | 7 tiny programs, each showing one hardware effect |
 | `engine/tests/`, `fuzz/`, `bench/`, `apps/` | Tests, fuzzers, benchmarks, programs |
 | `engine/wasm/` | What the web page can call, and how it is compiled |
-| `frontend/` | The web page: React and TypeScript |
+| `frontend/` | The web page: React, TypeScript, Tailwind and shadcn/ui |
 
 ## Ideas worth reading in the code
 

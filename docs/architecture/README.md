@@ -235,3 +235,4 @@ Each page has the same parts: problem, options, choice, why, what it costs, when
 | 028 | [Snapshot service](decisions/028-snapshot-service.md) | A separate program, no work for the exchange |
 | 029 | [AF_XDP](decisions/029-af-xdp-receive.md) | Receive packets without a system call each |
 | 030 | [Browser version](decisions/030-browser-version.md) | The same C++ as WebAssembly, in simulated time |
+| 031 | [Look of the page](decisions/031-page-look.md) | shadcn/ui, copied into the repository, under a strict security header |

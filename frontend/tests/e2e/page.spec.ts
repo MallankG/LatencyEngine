@@ -1,9 +1,17 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { packedDay } from '../day'
 
 const panel = (page: Page, name: string) => page.getByRole('region', { name, exact: true })
 const fact = (page: Page, box: string, name: string | RegExp) =>
   panel(page, box).locator('.facts > div').filter({ hasText: name }).locator('dd')
+
+// Moves a slider with the keyboard: to its start, then in steps of 5.
+async function lose(box: Locator, cable: string, percent: number) {
+  const slider = box.getByRole('slider', { name: `Cable ${cable}` })
+  await slider.press('Home')
+  for (let i = 0; i < percent / 5; i++) await slider.press('ArrowRight')
+  await expect(slider).toHaveAttribute('aria-valuenow', String(percent))
+}
 
 let problems: string[]
 test.beforeEach(async ({ page }) => {
@@ -24,7 +32,7 @@ test('buy, wait, change, cancel', async ({ page }) => {
   await order.getByLabel('Type').selectOption({ label: 'Market' })
   await order.getByLabel('Shares').fill('300')
   await order.getByRole('button', { name: /^Buy 300/ }).click()
-  await expect(account.locator('.facts.two dd').first()).toHaveText('300')
+  await expect(account.locator('.account dd').first()).toHaveText('300')
   await expect(account.getByRole('list', { name: /What happened/ })).toContainText('Bought')
 
   await order.getByLabel('Type').selectOption({ label: 'Limit' })
@@ -60,11 +68,11 @@ test('a price from the book goes into the order', async ({ page }) => {
 test('lost packets are repaired', async ({ page }) => {
   await page.goto('/')
   const box = panel(page, 'Lose packets')
-  await box.getByLabel(/Cable A/).fill('35')
-  await box.getByLabel(/Cable B/).fill('35')
+  await lose(box, 'A', 35)
+  await lose(box, 'B', 35)
   await expect.poll(async () => Number(await fact(page, 'Lose packets', 'Times it had to wait').textContent())).toBeGreaterThan(3)
-  await box.getByLabel(/Cable A/).fill('0')
-  await box.getByLabel(/Cable B/).fill('0')
+  await lose(box, 'A', 0)
+  await lose(box, 'B', 0)
   await expect(fact(page, 'Lose packets', 'Messages at the trader')).toHaveText('Complete')
   await box.getByRole('button', { name: /Cut both/ }).click()
   await expect(fact(page, 'Lose packets', 'Messages at the trader')).toHaveText(/Silent/)
@@ -74,7 +82,7 @@ test('lost packets are repaired', async ({ page }) => {
 
 test('crash and recovery', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Crash it' }).click()
+  await page.getByRole('button', { name: 'Crash it', exact: true }).click()
   await expect(fact(page, 'Crash the exchange', /^Exchange/)).toHaveText('Crashed')
   await expect(panel(page, 'Your order').getByRole('button', { name: /^Buy/ })).toBeDisabled()
   await page.getByRole('button', { name: 'Start it again' }).click()
@@ -161,4 +169,71 @@ test('tour and the check against Linux', async ({ page }) => {
   await page.getByRole('button', { name: 'Try it: a crash' }).click()
   await expect(panel(page, 'Crash the exchange')).toBeInViewport()
   await expect(panel(page, 'Crash the exchange')).toBeFocused()
+})
+
+test('unplug one cable, then both, on the map', async ({ page }) => {
+  await page.goto('/')
+  const wire = panel(page, 'Live wire')
+  const a = wire.getByRole('button', { name: /Cable A|A$/ })
+  await a.click()
+  await expect(a).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('button', { name: 'Unplug one cable, done' })).toBeVisible()
+  await expect(wire).toContainText('Complete')
+  const b = wire.getByRole('button', { name: /B$/ })
+  await b.click()
+  await expect(wire).toContainText('Silent')
+  await a.click()
+  await b.click()
+  await expect(wire).toContainText('Complete')
+  await expect(page.getByRole('button', { name: 'Lose the same message twice, done' })).toBeVisible()
+  await wire.getByRole('button', { name: 'Power off the exchange' }).click()
+  await expect(wire).toContainText('Crashed')
+  await wire.getByRole('button', { name: 'Power on the exchange' }).click()
+  await expect(page.getByRole('button', { name: 'Crash it, bring it back, done' })).toBeVisible()
+  // Another tab and back: the cables and the missions are as they were.
+  await a.click()
+  await page.getByRole('link', { name: 'How it works' }).click()
+  await page.getByRole('link', { name: 'Simulator' }).click()
+  await expect(a).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByText('3 of 6 done')).toBeVisible()
+})
+
+test('drag a waiting order in the chart, and pick a price there', async ({ page }) => {
+  await page.goto('/')
+  await panel(page, 'The other traders').getByRole('slider').press('Home') // a calm market
+  const order = panel(page, 'Your order')
+  const best = Number(await panel(page, 'Order book').locator('tbody').last().getByRole('button').nth(4).textContent())
+  await order.getByLabel('Price ($)').fill(best.toFixed(2))
+  await order.getByRole('button', { name: /^Buy 200/ }).click()
+  const chart = page.getByRole('img', { name: /Price chart/ })
+  const line = chart.locator('[data-order] rect')
+  await expect(line).toBeVisible()
+  await line.scrollIntoViewIfNeeded()
+  const from = (await line.boundingBox())!
+  await page.mouse.move(from.x + 20, from.y + 12)
+  await page.mouse.down()
+  await page.mouse.move(from.x + 20, from.y + 40, { steps: 4 })
+  await page.mouse.up()
+  const account = panel(page, 'Your account')
+  await expect(account.getByRole('list', { name: /What happened/ })).toContainText('Order changed')
+  await expect(account.locator('li').first()).not.toContainText(`at ${best.toFixed(2)}`)
+
+  await order.getByLabel('Price ($)').fill('1')
+  await chart.click({ position: { x: 200, y: 20 } })
+  await expect(order.getByLabel('Price ($)')).not.toHaveValue('1')
+})
+
+test('depth, zoom, colours and the race', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Zoom in' }).click()
+  await page.getByRole('tab', { name: 'Depth' }).click()
+  await page.getByRole('img', { name: /^Depth/ }).hover({ position: { x: 20, y: 100 } })
+  await expect(panel(page, 'Price')).toContainText('wanted down to')
+  await page.getByRole('button', { name: 'Light colours' }).click()
+  await page.reload()
+  await expect(page.locator('html')).not.toHaveClass(/dark/)
+  await page.getByRole('link', { name: 'How it works' }).click()
+  await page.getByRole('button', { name: 'Race them' }).click()
+  await expect(page.getByRole('button', { name: 'Racing…' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Race them' })).toBeEnabled()
 })

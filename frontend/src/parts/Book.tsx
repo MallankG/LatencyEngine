@@ -1,3 +1,4 @@
+import { cn } from '@/lib/utils'
 import type { Level } from '../engine/types'
 import { count, price } from '../format'
 
@@ -22,22 +23,22 @@ export function Book({ bids, asks, mine = [], maker, onPick }: Props) {
     const cells = Array.from({ length: ROWS }, (_, i) => levels[i])
     if (side === 1) cells.reverse()
     return cells.map((l, i) => {
-      if (!l) return <tr key={`empty${i}`} className="level"><td colSpan={3}>&nbsp;</td></tr>
+      if (!l) return <tr key={`empty${i}`} className="h-7"><td colSpan={3}>&nbsp;</td></tr>
       const own = mine.filter((o) => o.side === side && o.price === l[0]).reduce((n, o) => n + o.shown, 0)
       const isMaker = (side === 0 ? maker.bid : maker.ask) === l[0]
       return (
-        <tr key={l[0]} className={`level ${side === 0 ? 'buy' : 'sell'}`}>
-          <td className="tags">
-            {own > 0 && <span className="tag you">You {count(own)}</span>}
-            {isMaker && <span className="tag">Maker</span>}
+        <tr key={l[0]} className={cn('relative h-7', onPick && 'hover:bg-accent')}>
+          <td className="truncate text-left">
+            {own > 0 && <span className="mr-1 rounded bg-primary px-1.5 py-0.5 text-xs font-bold text-primary-foreground">You {count(own)}</span>}
+            {isMaker && own === 0 && <span className="text-xs text-muted-foreground">Maker</span>}
           </td>
-          <td className="num">
-            <span className="bar" style={{ width: `${(100 * l[1]) / most}%` }} />
-            <span className="over">{count(l[1])}</span>
+          <td className="relative pr-2">
+            <span className={cn('absolute inset-y-0.5 right-0 rounded-l transition-[width] duration-200', side === 0 ? 'bg-buy/25' : 'bg-sell/25')} style={{ width: `${(100 * l[1]) / most}%` }} />
+            <span className="relative">{count(l[1])}</span>
           </td>
-          <td className="num">
+          <td className={cn('pl-2 font-semibold', side === 0 ? 'text-buy-text' : 'text-sell-text')}>
             {onPick ? (
-              <button className="pick" onClick={() => onPick(l[0])} title="Use this price in the order form">{price(l[0])}</button>
+              <button className="after:absolute after:inset-0" onClick={() => onPick(l[0])} title="Use this price in the order form">{price(l[0])}</button>
             ) : price(l[0])}
           </td>
         </tr>
@@ -45,13 +46,13 @@ export function Book({ bids, asks, mine = [], maker, onPick }: Props) {
     })
   }
   return (
-    <table className="book">
-      <thead><tr><th scope="col"><span className="hidden">Whose</span></th><th scope="col">Shares</th><th scope="col">Price</th></tr></thead>
+    <table className="num w-full table-fixed text-right text-sm">
+      <thead className="text-muted-foreground [&_th]:h-7 [&_th]:font-medium"><tr><th scope="col"><span className="sr-only">Whose</span></th><th scope="col" className="pr-2">Shares</th><th scope="col">Price</th></tr></thead>
       <tbody aria-label="Sell orders">{rows(sells, 1)}</tbody>
       <tbody>
-        <tr className="spread">
-          <th scope="row" colSpan={2}>{bid && ask && bid >= ask ? 'Prices overlap until the auction' : 'Gap (spread)'}</th>
-          <td className="num">{bid && ask && ask > bid ? price(ask - bid) : ''}</td>
+        <tr className="h-9 border-y">
+          <th scope="row" colSpan={2} className="text-left font-medium text-muted-foreground">{bid && ask && bid >= ask ? 'Prices overlap until the auction' : 'Gap (spread)'}</th>
+          <td className="font-semibold">{bid && ask && ask > bid ? price(ask - bid) : ''}</td>
         </tr>
       </tbody>
       <tbody aria-label="Buy orders">{rows(buys, 0)}</tbody>
