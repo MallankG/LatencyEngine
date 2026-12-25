@@ -384,7 +384,7 @@ A name like `Matching.*` means all tests in that group.
 | FR-29 | `TraderScript.FillRacesWithReplace`, `TraderScript.PartialFillThenReplaceSucceeds`, `TraderScript.FillRacesWithCancel` |
 | FR-30 | `Journal.FullIsReportedAndNothingIsOverwritten`, `System.FullJournalStillAllowsCancels` |
 | FR-35 | `Matching.*Iceberg*`, `MatchingFuzz.*`, `EngineEvents.IcebergShowsItsNextPart` |
-| FR-36, FR-40 | `Auction.*`, `MatchingFuzz.*`, `EngineEvents.AuctionTradesHaveTwoRestingOrders`, `Operator.*` |
+| FR-36, FR-40 | `Matching.*Auction*`, `MatchingFuzz.*`, `EngineEvents.AuctionTradesHaveTwoRestingOrders`, `Operator.*` |
 | FR-37 | `Login.*`, `Accounts.*` |
 | FR-38, FR-39 | `Heartbeat.*`, `RateLimit.*` |
 | FR-41 | `Snapshot.*` |
