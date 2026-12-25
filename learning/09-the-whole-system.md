@@ -38,8 +38,10 @@ The nice result: unread bytes fill the TCP buffer, and TCP then makes the *clien
 |:---|:---|
 | Sends garbage | Disconnected |
 | Does not read its reports | Its buffer fills up, then it is disconnected. Others are not affected |
-| Disconnects | All its resting orders are cancelled. Nobody is managing them any more |
-| Uses another client's order id | Rejected. The gateway sets the owner, not the client |
+| Disconnects | All its resting orders are cancelled, because nobody is managing them any more. A client can ask at login to keep them |
+| Freezes | No heartbeat for about 5 seconds: disconnected |
+| Sends too much | Its messages are read more slowly. The others are not affected |
+| Uses another client's order id | Rejected. The gateway sets the owner from the login, not from the message |
 
 **Cancel on disconnect** has a trap. An order may still be in the queue when its client goes away, and will rest *after* we cancelled everything. So the IO thread also cancels any order that rests for a dead session.
 
@@ -47,7 +49,7 @@ The nice result: unread bytes fill the TCP buffer, and TCP then makes the *clien
 
 Before a command is matched, it is copied into a file mapped into memory (`mmap`). It is just a `memcpy`, with no system call.
 
-- If the **program** crashes, the kernel still has the data. Replay gives back the same book.
+- If the **program** crashes, the kernel still has the data. Replay gives back the same book. [Chapter 13](13-coming-back-after-a-crash.md) shows how.
 - If the **machine** loses power, recent data may be lost. Real exchanges copy to a second machine for this.
 
 ## The trader
@@ -67,7 +69,7 @@ Why not one thread per step? Every hand-over between cores costs time, and each 
 
 ## Where the time really goes
 
-Our own code takes nanoseconds. The kernel's network code takes **microseconds**. So why optimise our part at all? Real firms skip the kernel using special network cards and libraries (DPDK, Onload). Then your code *is* the time. See the kernel sockets decision record.
+Our own code takes nanoseconds. The kernel's network code takes **microseconds**. So why optimise our part at all? Real firms skip the kernel using special network cards and libraries (DPDK, Onload). Then your code *is* the time. [Chapter 14](14-skipping-the-kernel.md) does this with a tool built into Linux.
 
 ## Exercises
 

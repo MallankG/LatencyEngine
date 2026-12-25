@@ -35,7 +35,7 @@ Kernel sockets: non-blocking UDP and TCP, with `TCP_NODELAY` on order connection
 
 ## When it would be the wrong choice
 
-In real low-latency trading. There, bypass is usually the first big improvement, before any work on data structures. The socket code is kept separate from the logic, so a UDP receive path with `AF_XDP` would be the natural first experiment.
+In real low-latency trading. There, bypass is usually the first big improvement, before any work on data structures. The socket code is kept separate from the logic, so a UDP receive path with `AF_XDP` was the natural first experiment. It now exists as an option: see [029](029-af-xdp-receive.md).
 
 ## How to check it
 

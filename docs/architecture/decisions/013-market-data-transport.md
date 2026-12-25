@@ -1,4 +1,6 @@
-# 013: UDP multicast, two feeds, and go-back-N recovery
+# 013: UDP multicast, two feeds, and retransmission
+
+> **Changed later.** The first version used go-back-N. The receiver now keeps early packets and asks only for the holes: see [027](027-reorder-buffer.md). There is also a snapshot for late joiners: see [028](028-snapshot-service.md). The reasoning below is the original one, kept because it shows why the simple version came first.
 
 ## Problem
 
@@ -48,7 +50,7 @@ Loss on a healthy local network is rare, and the A/B copies hide most of it. So 
 - Double network traffic and double receive work.
 - During a gap, the trader is working with an old book. So the trader pulls its quotes until the gap is closed. It also pulls them when the feed is silent for one second.
 - The history ring is finite. If a receiver falls behind by more than the ring, it cannot recover. The exchange does not answer such a request, and the trader stays out of the market.
-- A trader that starts late can only build a correct book if the whole day still fits in the ring. There is no snapshot channel yet. It is listed as future work in the [PRD](../../PRD.md).
+- A trader that starts late can only build a correct book if the whole day still fits in the ring. The [snapshot service](028-snapshot-service.md) was added for this.
 - Both feeds go through the same program and, in the demo, the same network card. So A and B protect against single packet loss, not against a broken machine.
 
 ## When it would be the wrong choice

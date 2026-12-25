@@ -58,3 +58,18 @@ Try first. Then check.
 1. A rule misunderstood the same way in both versions.
 2. So a failure can be repeated, debugged, and shown to be fixed.
 3. To the sanitizer the whole pool is one valid block. It does not know about our slots.
+
+**12. Icebergs and auctions**
+1. Its next part joins the back of the queue. Hiding has a price: you lose your place.
+2. Trading continuously at a moment when many orders wait on both sides gives a wild first price. One auction price uses all of them at once.
+3. Buyers who would have paid more, and sellers who would have taken less. Everybody trades at the same price.
+
+**13. Coming back after a crash**
+1. It is deterministic: no clock, no random numbers, one thread. The same commands always give the same state.
+2. They were decided on a state that included the lost command. Without it, they may mean something else.
+3. Otherwise messages sent between the snapshot and the start of listening are lost.
+
+**14. Skipping the kernel**
+1. Each call still switches into the kernel and copies the packet.
+2. The kernel must not see the new index before the frame address is written, and must not reuse a frame while we still read it.
+3. It joins the multicast group, and it catches packets that the filter leaves to the kernel, such as fragments.

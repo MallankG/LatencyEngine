@@ -4,6 +4,8 @@ A small stock exchange and a trading system, written from scratch in C++20 for l
 
 The exchange takes orders over TCP, matches them, and sends every change out over UDP in Nasdaq's ITCH 5.0 format. The trader listens, rebuilds the order book, decides, checks its risk and answers with new orders. Packets get lost on purpose, and the system repairs itself.
 
+It also has iceberg orders, auctions, logins, restart after a crash, a snapshot service for traders that join late, and an optional receive path that skips most of the kernel (`AF_XDP`).
+
 ```mermaid
 flowchart LR
   C[Clients] -- orders, TCP --> IO
@@ -66,9 +68,9 @@ Run all tests again with the memory and thread checkers:
 
 | Folder | What is in it |
 |---|---|
-| [learning/](learning/README.md) | **Start here to understand the project.** 11 chapters, exercises, and a plan to rebuild it yourself |
+| [learning/](learning/README.md) | **Start here to understand the project.** 14 chapters, exercises, [interview questions](learning/interview.md), and a plan to rebuild it yourself |
 | [docs/PRD.md](docs/PRD.md) | Requirements, failure cases, and which test proves each requirement |
-| [docs/architecture/](docs/architecture/README.md) | How it fits together, and 22 decision records with the options and tradeoffs |
+| [docs/architecture/](docs/architecture/README.md) | How it fits together, and 29 decision records with the options and tradeoffs |
 | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) | Numbers, and what did not work |
 | `include/le/` | The code. Header-only |
 | `labs/` | 7 tiny programs, each showing one hardware effect |
@@ -91,4 +93,4 @@ Run all tests again with the memory and thread checkers:
 
 ## Known limits
 
-No login or encryption, so use it only on a trusted network. No warm restart. The journal survives a crash of the program, not a power loss. The full list is in the [PRD](docs/PRD.md) and [SECURITY.md](docs/SECURITY.md).
+No encryption: login secrets travel as plain text, so use it only on a trusted network. A power loss can lose the newest commands. The kernel bypass was tested on a virtual cable, never on a real network card. The full list is in the [PRD](docs/PRD.md) and [SECURITY.md](docs/SECURITY.md).

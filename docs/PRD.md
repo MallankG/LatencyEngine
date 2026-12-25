@@ -57,7 +57,7 @@ It is easy to read about the techniques: lock-free queues, cache-friendly data, 
 | A profitable strategy | The strategy is only there to use the system |
 | Login, encryption, use on an open network | See [SECURITY.md](SECURITY.md) |
 | Surviving a power loss without losing anything | Needs a second machine or waiting for the disk. See [015](architecture/decisions/015-mmap-journal.md) |
-| Auctions, hidden orders, stop orders, fees, clearing | More rules, no new systems ideas |
+| Stop orders, fees, clearing | More rules, no new systems ideas |
 | Windows, macOS, 32-bit or big-endian machines | The code uses Linux calls and little-endian layouts. Other systems can use the Dockerfile |
 
 ## 3. Users
@@ -128,13 +128,19 @@ It is easy to read about the techniques: lock-free queues, cache-friendly data, 
 
 | ID | Requirement |
 |---|---|
+| FR-35 | **Iceberg orders**: a limit order can show only part of its size. When the visible part is used up, the next part goes to the back of the queue with a new ID ([023](architecture/decisions/023-iceberg-orders.md)) |
+| FR-36 | **Auctions**: the market operator can stop matching for one symbol, collect orders, then trade them all at the one price that trades the most shares ([024](architecture/decisions/024-auctions.md)) |
 | FR-10 | Accept up to 16 clients over TCP. Close further connections at once |
 | FR-11 | Handle messages that arrive in pieces or many at a time |
 | FR-12 | Close the connection on a message with a wrong type or size |
 | FR-13 | Report each accept, reject, fill, cancel and replace to the clients concerned. Echo the client's own token. Never show one client the other's token |
-| FR-14 | Cancel all orders of a client that disconnects, including orders still on their way to the book |
+| FR-14 | Cancel all orders of a client that disconnects, including orders still on their way to the book, unless it asked at login to keep them |
 | FR-15 | Limit the open orders of each client (16,384 by default) |
 | FR-16 | Disconnect a client that does not read its reports, when its output buffer is full |
+| FR-37 | Require a login with account number and secret. Allow one connection per account. After the login, list the orders the account still has ([025](architecture/decisions/025-login-and-identity.md)) |
+| FR-38 | Exchange heartbeats in both directions. Close a connection that is silent for about 5 seconds (default) |
+| FR-39 | Limit the message rate of each client by reading its messages later, without dropping any |
+| FR-40 | Accept auction commands only from the operator account |
 | FR-17 | When the exchange is overloaded, slow the sender down. Never drop a command silently |
 
 ### 5.3 Market data
@@ -145,6 +151,7 @@ It is easy to read about the techniques: lock-free queues, cache-friendly data, 
 | FR-19 | Number the messages and send them in MoldUDP64 packets on two feeds, A and B |
 | FR-20 | Answer requests for lost messages, as long as they are in the history (1,048,576 messages by default) |
 | FR-21 | Send a heartbeat when nothing was published for 100 ms (default). Announce the end of the session |
+| FR-41 | Offer the current books to a trader that joins late, from a separate program ([028](architecture/decisions/028-snapshot-service.md)) |
 | FR-22 | Be able to skip packets on purpose on each feed, for testing |
 
 ### 5.4 Trader
@@ -157,6 +164,8 @@ It is easy to read about the techniques: lock-free queues, cache-friendly data, 
 | FR-26 | Check every new or replaced order before it is sent: size, position including open orders, distance from a reference price, message rate |
 | FR-27 | Have a kill switch: no new orders from the moment it is set, and cancels for all quotes |
 | FR-28 | Pull the quotes during a gap, when the feed is silent for one second (default), and at the end of the session. Stop for good if the order connection is lost |
+| FR-42 | Do not quote a symbol while it is in an auction |
+| FR-43 | Optionally receive the feeds through `AF_XDP` ([029](architecture/decisions/029-af-xdp-receive.md)) |
 | FR-29 | Keep correct positions when fills and requests cross each other on the way |
 
 ### 5.5 Journal and tools
@@ -165,7 +174,8 @@ It is easy to read about the techniques: lock-free queues, cache-friendly data, 
 |---|---|
 | FR-30 | Optionally write every command to a journal before anyone sees its result. Keep room for one cancel per possible resting order. When only that room is left, refuse new orders and changes but still accept cancels |
 | FR-31 | Replay a journal and print a hash of the final book. It must equal the hash of the live exchange |
-| FR-32 | Refuse a journal file that is damaged in the header, cut short, or from another version. Never overwrite an existing one |
+| FR-44 | Continue after a crash: rebuild the books from the journal, cut off a damaged end, publish the resting orders again and never repeat an order ID ([026](architecture/decisions/026-warm-restart.md)) |
+| FR-32 | By default, refuse a journal file that is damaged, cut short, or from another version. Never overwrite an existing one |
 | FR-33 | Generate a synthetic ITCH file, and replay any uncompressed ITCH 5.0 file in Nasdaq's format (2-byte length before each message) |
 | FR-34 | Generate load on a fixed schedule and report the round-trip time as percentiles |
 
@@ -181,7 +191,7 @@ It is easy to read about the techniques: lock-free queues, cache-friendly data, 
 | NFR-6 | Robustness | No input from the network can crash a program or make it read outside its buffers |
 | NFR-7 | Isolation | A slow, broken or silent client cannot stop the exchange for others. It can slow it down: see [SECURITY.md](SECURITY.md) |
 | NFR-8 | No deadlock | Neither exchange thread ever blocks on a full queue |
-| NFR-9 | Portability | Linux, x86-64 and arm64, GCC and Clang, little-endian. No special hardware and no root rights needed |
+| NFR-9 | Portability | Linux, x86-64 and arm64, GCC and Clang, little-endian. No special hardware and no root rights needed, except for the optional `AF_XDP` path |
 | NFR-10 | Dependencies | The library needs only the standard library and Linux. Tests also use GoogleTest |
 | NFR-11 | Readability | Each design choice has a decision page. Each invariant is written next to the code and checked in a test |
 
@@ -197,7 +207,7 @@ These places can allocate memory, call the kernel or take page faults after star
 | Ticker names in the trader | First directory message | Once |
 | Event backlog, matching thread | One command makes more events than the queue can hold, and the backlog passes 4,096 entries | Very rare, and better than a deadlock |
 | Journal pages, matching thread | A page fault can follow after the kernel wrote the page to disk | Only when a journal is used |
-| Client buffers and ID table, IO thread | Each new connection | Not the matching thread, but it does delay other clients for a moment |
+| Client buffers, IO thread | Each login | Not the matching thread, but it does delay other clients for a moment |
 
 **First recenter.** The first order on a side is also the first recenter, so it pays for the window. Later recenters allocate only if the cold vector must grow, but they move many levels at once and are much slower than a normal add.
 
@@ -209,15 +219,21 @@ TCP. Fixed-size, little-endian messages. Byte 0 is the type and byte 1 is the si
 
 | Message | Size | Main fields |
 |---|---|---|
-| `N` New | 24 | token, symbol, side, order type, size, price |
+| `L` Login | 40 | account, secret, "keep my orders" |
+| `A` / `J` Login accepted / rejected | 16 | account, reason |
+| `H` Heartbeat | 8 | none, both directions |
+| `N` New | 32 | token, symbol, side, order type, size, price, visible size |
 | `X` Cancel | 24 | token, order ID |
 | `R` Replace | 32 | token, order ID, new remaining size, new price |
+| `B` / `U` Start auction / uncross | 24 | token, ticker (operator only) |
 | `E` Exec report | 48 | kind, reason, side, symbol, token, order ID, new order ID, price, last size, remaining size |
 
-Kinds of report: `Accepted`, `Rejected`, `Fill`, `Canceled`, `Replaced`.
+Kinds of report: `Accepted`, `Rejected`, `Fill`, `Canceled`, `Replaced`, `OrderStatus`, `EndOfStatus`, `AuctionStarted`, `Uncrossed`.
 
 Rules:
 
+- The first message must be a login. After `LoginAccepted`, the exchange lists the account's open orders and then sends `EndOfStatus`.
+- When an iceberg shows its next part, its owner gets `Replaced` with token 0 and the new ID.
 - The **token** is any number the client likes. It comes back on the replies to that request. On a fill of a resting order it is 0, because no request of that client caused it.
 - A client can cancel an order only after `Accepted` has told it the ID.
 - `symbol` counts from 0. It equals the ITCH "stock locate" number minus 1.
@@ -246,15 +262,18 @@ ITCH messages the exchange sends:
 | `A` | Add order | An order rests in the book |
 | `E` | Order executed | A resting order trades |
 | `X` | Partial cancel | A replace made an order smaller |
+| `H` | Trading state | An auction starts (`Q`) or ends (`T`) |
+| `Q` | Cross trade | The price and size of an auction |
+| `C` | Executed at another price | Each resting order that trades in an auction |
 | `D` | Delete | An order is cancelled, or replaced ([017](architecture/decisions/017-replace-and-publication.md)) |
 
-The parser also knows `F`, `C` and `U`, which real files contain. It checks the length of all other ITCH 5.0 types and skips them.
+The parser also knows `F` and `U`, which real files contain. It checks the length of all other ITCH 5.0 types and skips them.
 
 **Retransmit request:** a bare 20-byte MoldUDP64 header sent by UDP: "send me `count` messages from `sequence`". At most 2,048 per request. Answers are normal packets, sent only to the one who asked.
 
 ### 7.3 Journal file
 
-A header page of 4,096 bytes, then one 48-byte `Command` after another. The header holds a magic text, a version, the size of a command, the number of symbols, the pool size, a checksum of these fields, and the number of commands.
+A header page of 4,096 bytes, then one 64-byte record after another: a 48-byte `Command`, its sequence number and a checksum. The header holds a magic text, a version, the size of a record, the number of symbols and a fingerprint of their names, the pool size, a checksum of these fields, the number of commands, and whether the last run ended cleanly.
 
 ## 8. Failure scenarios
 
@@ -264,12 +283,12 @@ A header page of 4,096 bytes, then one 48-byte `Command` after another. The head
 | F2 | The same packet is lost on both feeds | Trader pulls its quotes, asks for the messages, catches up, quotes again |
 | F3 | The very last packet is lost | The next heartbeat shows a higher number. Then as F2 |
 | F4 | The retransmit answer is lost too | Trader asks again after 5 ms (default) |
-| F5 | The gap is older than the history | No answer. The trader keeps asking and never quotes. It must be restarted, and this helps only if the exchange is restarted too |
-| F6 | Packets arrive twice or in the wrong order | Duplicates are dropped. A packet from the future opens a gap |
+| F5 | The gap is older than the history | No answer. The trader keeps asking and never quotes. Restart it with `--snapshot`, so that it gets the current books |
+| F6 | Packets arrive twice or in the wrong order | Duplicates are dropped. An early packet is kept in a buffer until the missing part arrives |
 | F7 | A packet is broken | It has no effect. It is counted |
 | F8 | The feed goes silent | After one second (default) the trader pulls its quotes |
 | F9 | A client closes its connection | All its orders are cancelled. Other clients see this on the feed |
-| F10 | A client's machine disappears without closing | TCP keep-alive notices after a few seconds of silence and closes the connection. Then as F9 |
+| F10 | A client's machine disappears without closing | No heartbeat for about 5 seconds: the connection is closed. Then as F9. This also catches a program that is frozen |
 | F11 | A client sends garbage | It is disconnected. Then as F9 |
 | F12 | A client does not read its reports | When its buffer is full, it is disconnected. Then as F9 |
 | F13 | Clients send faster than matching can work | Commands wait in the queue, then in TCP buffers. Clients take turns, so one busy client cannot shut out the others. Latency goes up. Nothing is lost |
@@ -277,8 +296,8 @@ A header page of 4,096 bytes, then one 48-byte `Command` after another. The head
 | F15 | The order pool is full | New orders get `BookFull`. Cancels still work |
 | F16 | The journal is full | New orders and changes get `JournalFull`. Cancels still work, including cancel-on-disconnect. A message is printed. A person must act |
 | F17 | The disk is full at startup | The exchange refuses to start |
-| F18 | The exchange process crashes | The journal keeps every command that was appended. Replay shows the exact last state. A new exchange starts with **empty** books and needs a new journal file |
-| F19 | The machine loses power | The newest commands may be lost, and the end of the journal cannot be trusted |
+| F18 | The exchange process crashes | The journal keeps every command that was appended. Start it again with `--recover=1`: the books come back. Orders of accounts that did not ask to keep them are cancelled |
+| F19 | The machine loses power | The newest commands may be lost. Checksums find the damaged end, and `--recover=1` goes on from the last good command |
 | F20 | The trader loses its order connection | It sets the kill switch and stops. Its last fills may be unknown, so its position is uncertain |
 | F21 | A fill and a replace or cancel cross each other | The trader gets the fill first, then the reject. It keeps the right position and the right count of open shares |
 | F22 | The trader's book has no room left, or the feed contradicts it | The trader sets the kill switch, cancels its quotes and `le_trader` prints why. It does not start again by itself |
@@ -351,7 +370,7 @@ A name like `Matching.*` means all tests in that group.
 | FR-14 | `System.CancelOnDisconnect` |
 | FR-15 | `System.OpenOrderLimitPerSession` |
 | FR-16 | `System.SlowConsumerIsCutOff` |
-| FR-17, NFR-8 | `System.HugeSweepOverflowsTheEventQueueWithoutDeadlock` covers a full event queue. A full *command* queue has no test of its own |
+| FR-17, NFR-8 | `System.HugeSweepOverflowsTheEventQueueWithoutDeadlock` covers a full event queue, `System.FullCommandQueueSlowsClientsDownFairlyAndLosesNothing` a full command queue |
 | FR-18 | `MarketBook.RebuildsTheEnginesBookFromItsFeed`, `System.TraderBookEqualsExchangeBookDespitePacketLoss` |
 | FR-19 | `Mold.HeaderBytesFollowTheSpec`, `Mold.RoundTripAndPacketsStayUnderTheLimit` |
 | FR-20 | `Mold.HistoryKeepsTheNewestMessages`, `System.LateJoinerRebuildsTheBookFromRetransmissions`, `System.BadRetransmitRequestsAreIgnored` |
@@ -364,6 +383,14 @@ A name like `Matching.*` means all tests in that group.
 | FR-28 | `TraderScript.GapPullsQuotesAndRecoveryBringsThemBack`, `TraderScript.SilentFeedPullsQuotes`, `TraderScript.LostConnectionStopsQuoting` |
 | FR-29 | `TraderScript.FillRacesWithReplace`, `TraderScript.PartialFillThenReplaceSucceeds`, `TraderScript.FillRacesWithCancel` |
 | FR-30 | `Journal.FullIsReportedAndNothingIsOverwritten`, `System.FullJournalStillAllowsCancels` |
+| FR-35 | `Matching.*Iceberg*`, `MatchingFuzz.*`, `EngineEvents.IcebergShowsItsNextPart` |
+| FR-36, FR-40 | `Auction.*`, `MatchingFuzz.*`, `EngineEvents.AuctionTradesHaveTwoRestingOrders`, `Operator.*` |
+| FR-37 | `Login.*`, `Accounts.*` |
+| FR-38, FR-39 | `Heartbeat.*`, `RateLimit.*` |
+| FR-41 | `Snapshot.*` |
+| FR-42 | `WholeSystem.*` |
+| FR-43 | `Xdp.*`, `XdpFrame.*`. The first group needs root and is skipped without it |
+| FR-44 | `Recovery.*` |
 | FR-31, NFR-3 | `Journal.ReplayRebuildsTheSameState`, `MatchingState.HashIsRepeatableAndNoticesEveryDifference`, `System.ThreadedStartStop`, `scripts/demo.sh` |
 | FR-32 | `Journal.TruncatedFilesAreRefused`, `Journal.EveryCorruptHeaderFieldIsNoticed`, `Journal.NeverOverwritesAnExistingFile` |
 | FR-33 | By hand: `le_itch_gen`, then `le_itch_replay`. "Unreadable", "unknown order" and "inconsistent" must all be 0 |
@@ -378,7 +405,7 @@ A name like `Matching.*` means all tests in that group.
 
 ### Checks by hand
 
-1. **Crash:** start the exchange with a journal, send load, `kill -9` the exchange, replay the journal. Both replay runs must agree.
+1. **Crash:** start the exchange with a journal, send load, `kill -9` the exchange, replay the journal. Both replay runs must agree. Then start it again with `--recover=1`.
 2. **Loss:** run the demo with `DROP_A=10 DROP_B=10`, so that the same packets are lost on both feeds. The trader must report gaps and must not report missing data at the end.
 3. **Real data:** replay a Nasdaq sample file. The number of inconsistent messages must be 0.
 
@@ -409,6 +436,8 @@ A name like `Matching.*` means all tests in that group.
 | Limit | Value | Where it comes from |
 |---|---|---|
 | Clients at the same time | 16 | `kMaxSessions` |
+| Accounts | 4,096 | `kMaxAccounts` |
+| Early messages a receiver can keep | 4,096 | reorder buffer |
 | Command and event queue | 65,536 each | `kQueue` |
 | Resting orders | 1,048,576 (default) | `--max-orders` |
 | Window of a ladder | 4,096 rows: $40.96 in cents | `kWindow` |
@@ -424,13 +453,10 @@ We assume a trusted network, a clock that is good enough for time stamps (matchi
 
 | Idea | What it would teach | Size |
 |---|---|---|
-| **Warm restart**: load the journal into a new exchange | Recovery, IDs that survive a restart | Medium |
-| **Snapshot channel**: send full books from time to time | Joining a stream late, joining two streams at the right place | Medium |
-| **Per-client rate limit and protocol heartbeats** | Protection against flooding, noticing a frozen program (keep-alive only notices a dead machine) | Small |
-| **Kernel bypass** for receiving UDP: `AF_XDP` first, then DPDK or `ef_vi` | What the kernel does for us, and what it costs | Large |
+| **Kernel bypass on a real card**, then for sending and TCP too | Drivers, zero copy, and how much of a TCP stack one needs | Large |
+| **Encrypted logins and traffic** (TLS) | Security without losing much latency | Medium |
 | **Sharding**: several matching threads, split by symbol | Scaling without locks, merging feeds | Medium |
 | **Replication** of the journal to a second machine | Agreement between machines, fail-over | Large |
 | **Hardware timestamps** from the network card | Measuring what really happens on the wire | Medium, needs hardware |
 | **FPGA** feed handler | Hardware design, steady latency | Very large |
-| **Auctions** for the start and end of the day | More complex matching rules | Medium |
 | **arm64 in CI** | Memory ordering on a second kind of CPU | Small |

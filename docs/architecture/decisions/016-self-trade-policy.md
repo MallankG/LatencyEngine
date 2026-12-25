@@ -33,7 +33,8 @@ It is one comparison per match, on data we are reading anyway. It never touches 
 
 - The client must react to an unexpected cancel.
 - A strategy that quotes both sides must cancel or move the old quote first. Our trader does this in `meets()`.
-- "Same owner" means the same connection in this project. A person with two connections can still trade with themselves.
+- "Same owner" means the same account. A person with two accounts can still trade with themselves.
+- In an auction this check is not used: see [024](024-auctions.md).
 - `can_fill` may walk a long list of orders before it decides.
 
 ## When it would be the wrong choice
