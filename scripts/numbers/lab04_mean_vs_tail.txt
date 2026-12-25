@@ -1,0 +1,7 @@
+             average       p50       p99     p99.9            max   (ns)
+growing           78        33        47      3855       27675817
+prepared          43        33       171       371         767144
+growing           81        33        53      4022       30505266
+prepared          39        32       171       356         161053
+growing           72        33        47      3626       23006777
+prepared          39        33       160       356         316700

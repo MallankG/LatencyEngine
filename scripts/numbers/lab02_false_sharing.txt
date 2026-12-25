@@ -1,0 +1,5 @@
+ distance between them     ns per add
+               8 bytes          37.10   same cache line
+              32 bytes          45.98   same cache line
+              64 bytes           5.98   different cache lines
+             128 bytes           5.95   different cache lines

@@ -1,0 +1,201 @@
+# Architecture
+
+This page shows how the parts fit together. Each design choice has its own short page in [decisions](decisions/), and the [index](#index-of-decisions) is at the end. The requirements are in the [PRD](../PRD.md). To learn the ideas from zero, start with the [learning folder](../../learning/README.md).
+
+## The big picture
+
+There are two main programs. The **exchange** accepts orders, matches buyers with sellers, and tells everybody what changed. The **trader** listens to those changes and sends orders back.
+
+```mermaid
+flowchart LR
+  subgraph Clients
+    T[le_trader<br/>market maker]
+    L[le_loadgen<br/>random traders]
+  end
+  subgraph Exchange[le_exchange]
+    IO[IO thread<br/>all sockets]
+    M[Matching thread<br/>MatchingEngine]
+    J[(Journal<br/>mmap file)]
+    IO -- "Command queue (SPSC)" --> M
+    M -- "Event queue (SPSC)" --> IO
+    M -- append --> J
+  end
+  T -- "TCP orders" --> IO
+  L -- "TCP orders" --> IO
+  IO -- "TCP exec reports" --> T
+  IO -- "TCP exec reports" --> L
+  IO -- "UDP feed A" --> T
+  IO -- "UDP feed B" --> T
+  T <-. "UDP retransmit" .-> IO
+  J -. "after the run" .-> R[le_journal_replay]
+```
+
+Three smaller programs work on files:
+
+| Program | Job |
+|---|---|
+| `le_journal_replay` | Runs a journal through a fresh engine twice and compares the results |
+| `le_itch_gen` | Writes a synthetic market data file |
+| `le_itch_replay` | Builds all books from a market data file, as fast as possible. Works with real Nasdaq ITCH 5.0 files |
+
+## Threads
+
+```
+le_exchange                                      le_trader
++------------------+     +------------------+    +---------------------------+
+| IO thread        |     | matching thread  |    | hot thread                |
+|                  | cmd |                  |    |                           |
+| 1 drain events   |---->| 1 empty backlog  |    | 1 read feed A, feed B     |
+| 2 epoll, no wait |     | 2 pop a command  |    | 2 repair a gap if any     |
+| 3 read orders    |     | 3 journal it     |    | 3 read exec reports       |
+| 4 close sessions |<----| 4 match it       |    | 4 feed silent? pull quotes|
+| 5 send reports   | evt | 5 push events    |    |                           |
+| 6 heartbeat      |     |                  |    | book -> strategy -> risk  |
++------------------+     +------------------+    | -> send, inside 1 and 3   |
+  + a main thread that sleeps                    +---------------------------+
+```
+
+Rules:
+
+- **Each piece of data has one owner thread.** The only shared data are the two queues and three stop flags.
+- **No hot thread sleeps**, and no hot thread waits for another one. See [010](decisions/010-two-threads-busy-polling.md).
+- **The matching thread does no socket work.** It makes system calls only in rare cases: the first use of a ladder side (`mmap`), a page fault, or memory for a growing vector.
+
+## Code map
+
+| Folder | What is inside | Depends on |
+|---|---|---|
+| [common](../../include/le/common) | Basic types, clock, histogram, thread pinning | nothing |
+| [memory](../../include/le/memory) | `MappedArray`, `OrderPool`, `IdMap` | common |
+| [concurrent](../../include/le/concurrent) | `SpscQueue` | common |
+| [book](../../include/le/book) | `SideLadder` (used by both sides), `MarketBook` (the trader's view) | memory, itch |
+| [match](../../include/le/match) | `Command`, `Event`, `MatchingEngine` | book |
+| [itch](../../include/le/itch) | Read and write ITCH messages | common |
+| [net](../../include/le/net) | Sockets, MoldUDP64, order protocol | itch, match messages |
+| [exchange](../../include/le/exchange) | The exchange, journal, event to ITCH | all above |
+| [trading](../../include/le/trading) | Trader, strategy, risk | all but the exchange itself |
+| [baseline](../../include/le/baseline) | Simple reference engine, random order flow | match messages |
+
+## Main data structures
+
+```
+SideLadder (one per side per symbol)
+  summary_ 8 B --> words_ 512 B --> hot_ 64 KiB (4096 levels x 16 B)     cold_ vector
+                                        |
+                                        v  head / tail (32-bit slot numbers)
+OrderPool:  [unused][order][order][order] ...           32 B each, 2 per cache line
+                       ^ prev / next links between orders at one price
+
+IdMap (trader):    [id | slot] [id | slot] ...           16 B each, 4 per cache line
+SpscQueue:         [tail, head copy] [head, tail copy] [slots ...]    128 B apart
+```
+
+Memory with the default settings, calculated from the sizes in the code:
+
+| What | Size | When it is touched |
+|---|---|---|
+| Exchange order pool, 1,048,576 orders | 32 MiB | Startup |
+| Exchange message history, 1,048,576 messages | 64 MiB | Startup |
+| Command queue + event queue | 3 MiB + 4 MiB | Startup |
+| Ladder window, per side of each symbol | 64 KiB | First use, page by page |
+| Per client: input, output, table of order IDs | 16 KiB + 1 MiB + 512 KiB | When the client connects |
+| Journal (optional), 4,194,304 commands | 192 MiB | Startup |
+| Trader order pool + ID map, 1,048,576 orders | 32 MiB + 32 MiB | Startup |
+
+## The life of an order
+
+A client buys 100 shares at $150.00. Somebody sells 60 at that price.
+
+| Step | Thread | What happens | Code |
+|---|---|---|---|
+| 1 | client | Writes a 24-byte `NewMsg` to TCP | `OrderClient::send_new` |
+| 2 | IO | `epoll` says that the socket is ready. `recv` copies the bytes into the session's buffer | `read_session` |
+| 3 | IO | Is there room in the command queue? Is a full message there? If yes, build a 48-byte `Command`. The IO thread adds the owner and the time | `decode` |
+| 4 | IO | Too many open orders for this client? Refuse now. Otherwise push the command | `submit` |
+| 5 | matching | Pop the command. Append it to the journal | `match_poll` |
+| 6 | matching | Check the fields, take a pool slot, make an order ID. Emit `Accepted` | `on_new` |
+| 7 | matching | The best sell is $150.00: trade 60 shares. Remove the sell order. Emit `Trade` | `match_and_rest` |
+| 8 | matching | 40 shares are left and nothing more matches. Add them to the buy side. Emit `Rested` | `SideLadder::append` |
+| 9 | IO | `Accepted`: send a report to the client. Nothing public | `on_event` |
+| 10 | IO | `Trade`: publish ITCH `E` for the sell order. Report a fill to the seller and to the buyer | `on_event` |
+| 11 | IO | `Rested`: publish ITCH `A` with 40 shares | `encode_event` |
+| 12 | IO | The event queue is empty, so send the packet on feeds A and B. Then send the reports over TCP | `flush_feed`, `flush_sessions` |
+
+Two details are worth knowing:
+
+- Every command ends with exactly one final event: `Rejected`, `Rested`, `Canceled`, `Reduced`, or a `Trade` that leaves the incoming order with 0 shares. The IO thread counts on this to know how many commands of a client are still in progress.
+- Market data can arrive before the private report about the same trade. They travel on different paths. The trader must cope with either order.
+
+## The life of a market data packet
+
+| Step | What happens | Code |
+|---|---|---|
+| 1 | `recv` on feed A returns a packet. The trader's clock starts here | `Trader::receive` |
+| 2 | Check the header and **all** message lengths first. A broken packet has no effect at all | `MoldReceiver::on_packet` |
+| 3 | Compare the sequence number with the one we expect: older is a duplicate, newer is a gap, equal is good | `MoldReceiver::on_packet` |
+| 4 | Parse each new message and update the book | `MarketBook::apply` |
+| 5 | Is there a gap? Pull the quotes and ask for the missing messages | `recover` |
+| 6 | Find the best prices **without our own orders**. Otherwise we would react to ourselves | `others_bbo` |
+| 7 | Compute the bid and ask we want | `make_quotes` |
+| 8 | Compare with the orders we have. If one must change, ask the risk gate | `reconcile`, `RiskGate::approve` |
+| 9 | Send a new order, a replace or a cancel. The clock stops after `send` returns | `reconcile` |
+| 10 | The same packet arrives on feed B. It is a duplicate, and is dropped | `MoldReceiver::on_packet` |
+
+### The strategy in one paragraph
+
+The **microprice** is an estimate of the fair price. It starts from the middle of the best bid and best ask and moves towards the side with fewer shares, because that side is likely to run out first. The trader bids a little below it and offers a little above it. If it already holds shares, it moves both prices down, so that it sells more easily than it buys. This is called **inventory skew**. The strategy is a simple example. It exists to exercise the system, not to make money.
+
+### The states of a quote
+
+The trader has at most one bid and one ask. For each it has at most one request under way.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Idle
+  Idle --> PendingNew: send new
+  PendingNew --> Live: Accepted
+  PendingNew --> Idle: Rejected
+  Live --> PendingReplace: send replace
+  Live --> PendingCancel: send cancel
+  Live --> Idle: filled
+  PendingReplace --> Live: Replaced, or Rejected with shares left
+  PendingReplace --> Idle: Rejected with no shares left, or Canceled
+  PendingCancel --> Idle: Canceled, or Rejected with no shares left
+```
+
+If the wish changes while a request is under way, the trader waits for the answer and then acts on the newest wish.
+
+## Start and stop
+
+- **Start:** the exchange reserves its memory, opens its sockets, queues the "start of messages" event and the stock directory, and then starts its threads. A trader that starts later sees a gap from message 1 and asks for the missing part. This works as long as the history ring still holds message 1.
+- **Stop:** the IO thread stops reading orders. The matching thread finishes what is in the queue. The remaining events are sent. Then the exchange announces the end of the session three times, because UDP can lose packets.
+- **Restart:** the exchange always starts with empty books. The journal can prove what happened, but loading it back into a running exchange is not built. See [future work](../PRD.md#14-future-work).
+
+## Index of decisions
+
+Each page has the same parts: problem, options, choice, why, what it costs, when it would be wrong, and how to check it.
+
+| # | Decision | In one line |
+|---|---|---|
+| 001 | [Integer prices](decisions/001-integer-prices.md) | 32-bit, 1/10000 dollar |
+| 002 | [Price ladder](decisions/002-price-ladder.md) | Array window + bitmap + cold vector |
+| 003 | [Bigger is better](decisions/003-bigger-is-better-keys.md) | Flip the sign of ask prices |
+| 004 | [Intrusive lists](decisions/004-intrusive-lists.md) | 32-bit links inside the order |
+| 005 | [Preallocated memory](decisions/005-preallocated-memory.md) | `mmap` pool, huge pages |
+| 006 | [ID map](decisions/006-id-map.md) | Linear probing, backward-shift delete |
+| 007 | [Order IDs](decisions/007-order-ids-carry-the-slot.md) | Counter + slot, no lookup table |
+| 008 | [SPSC queue](decisions/008-spsc-queue.md) | Acquire/release, cached indices |
+| 009 | [Single-threaded matching](decisions/009-single-threaded-matching.md) | No locks, repeatable |
+| 010 | [Two threads, busy polling](decisions/010-two-threads-busy-polling.md) | Neither side blocks on a push |
+| 011 | [Run to completion](decisions/011-run-to-completion-trader.md) | One thread from packet to order |
+| 012 | [Static dispatch](decisions/012-static-dispatch.md) | Templates, so calls can be inlined |
+| 013 | [Market data transport](decisions/013-market-data-transport.md) | Multicast, A/B, go-back-N |
+| 014 | [Wire formats](decisions/014-wire-formats.md) | ITCH for data, own format for orders |
+| 015 | [Journal](decisions/015-mmap-journal.md) | Memory-mapped file of commands |
+| 016 | [Self-trades](decisions/016-self-trade-policy.md) | Cancel the rest of the incoming order |
+| 017 | [Replace and publication](decisions/017-replace-and-publication.md) | Publish delete + add |
+| 018 | [Measuring latency](decisions/018-latency-measurement.md) | CPU counter and percentiles |
+| 019 | [Prefetch](decisions/019-prefetch-lookahead.md) | Overlap cache misses in replay |
+| 020 | [Header-only](decisions/020-header-only.md) | The compiler sees everything |
+| 021 | [Kernel sockets](decisions/021-kernel-sockets.md) | Works anywhere; bypass is future work |
+| 022 | [Differential testing](decisions/022-differential-testing.md) | A simple engine checks the fast one |

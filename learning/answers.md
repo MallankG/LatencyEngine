@@ -1,0 +1,60 @@
+# Answers
+
+Try first. Then check.
+
+**1. Why computers are slow**
+1. The array is contiguous: several items per cache line, and the CPU fetches ahead. The tree may miss the cache at every step.
+2. Only 1.6 orders fit in a line instead of 2, and some orders cross two lines. More memory traffic, less fits in cache.
+3. So the page faults happen before trading, not during it.
+4. A good hash makes the next address look random. There is no pattern to spot.
+
+**2. The C++ you need**
+1. Two objects would hold the same pointer and both would unmap it. The second one unmaps memory that is gone, or that someone else now uses.
+2. The compiler knows `memcpy`. With a small fixed size it becomes a single load.
+3. So `index & (capacity - 1)` can replace a slow division, and so growing counters map to slots correctly even when they wrap around.
+4. Faster builds, smaller programs, short error messages, and the ability to swap the implementation at run time.
+
+**3. How a market works**
+1. The older **buyer** gets 300 shares and the newer one gets 100, both at 100.01, the resting price. The newer one keeps 100.
+2. It wants to earn the spread, not pay it. Post-only makes sure it never becomes the taker by accident.
+3. Nearer the bid. There is more to sell than to buy.
+
+**4. The order book**
+1. I1: if there are orders, the window has some. I2: everything in cold is worse than the whole window. So the best is in the window.
+2. It subtracts in signed 64-bit and converts to unsigned. A key below the window becomes a huge number, so `d >= span_` is true for "too low" and "too high".
+3. When prices are spread very widely, when there are few orders, or when simple code matters more than speed.
+
+**5. Memory without malloc**
+1. The exchange picks the ids, so it can put the slot number inside. The trader has to accept whatever ids it is sent.
+2. If it ran out after some trades, the order would be half done and could not be undone. Before matching, a reject changes nothing.
+3. Entries that were pushed past that slot can no longer be found, because a search stops at the first empty slot.
+
+**6. The matching engine**
+1. The maker published that price first, and the taker agreed to that price or worse. The taker gets the better deal.
+2. Reading the clock, random numbers, looping over a container ordered by pointer address, several threads racing, floating point that differs between builds.
+3. Because reaching your own order stops the match. The total cannot tell you whether your own order is in the way.
+
+**7. Threads without locks**
+1. No other thread ever writes it, so it always sees its own latest value.
+2. The reader only moves forward. The real free space is at least what we think it is. At worst we check again when we did not need to.
+3. False sharing: the variables are on the same cache line.
+
+**8. Bytes on the wire**
+1. Prices go to many receivers, and new data is worth more than waiting for a resend. Orders are between two parties and must not be lost or reordered.
+2. The next heartbeat carries a sequence number higher than the one you expect.
+3. Every field is at a known position with a fixed size. JSON needs searching, text-to-number conversion and usually memory allocation.
+
+**9. The whole system**
+1. The matching thread may be waiting for the IO thread to empty the event queue. If both wait, neither ever moves.
+2. It protects against the program crashing. It does not protect against power loss or a broken disk.
+3. They could all trade before you can react. The limit must hold in the worst case.
+
+**10. Measuring honestly**
+1. It depends on what you need, but for a trading system usually not. The slow cases tend to come when it matters most.
+2. Without it, the CPU may read the counter before earlier work finishes, or start the work before the first reading.
+3. A test that waits for each reply sends nothing while the system is stuck, so it hides most of the delay.
+
+**11. Proving it is correct**
+1. A rule misunderstood the same way in both versions.
+2. So a failure can be repeated, debugged, and shown to be fixed.
+3. To the sanitizer the whole pool is one valid block. It does not know about our slots.

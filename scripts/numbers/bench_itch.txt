@@ -1,0 +1,20 @@
+== bench_itch ==
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz | gcc 13.3.0
+pinned: 1 | load average: 1.58 (above ~1 means noisy)
+timer overhead: p50 25.7 ns, p99 35.2 ns (included in all latencies below)
+
+5000000 measured messages after 3207744 warm-up, 2000 symbols, 500000 live orders, 246 MB feed
+
+throughput                            M ops/s      ns/op       best      worst
+parse only (upper bound)                65.31      15.31      14.32      15.48
+MarketBook, no prefetch                  3.79     263.59     245.62     278.13
+MarketBook, prefetch 4 then 2            7.45     134.22     129.23     135.98
+MarketBook, prefetch 8 then 4            8.03     124.60     120.99     127.74
+MarketBook, prefetch 16 then 8           7.31     136.74     132.07     140.02
+MarketBook, prefetch 32 then 16          7.28     137.28     131.81     143.20
+unordered_map + map                      1.12     895.38     868.00     983.24
+
+latency (ns)                          samples       p50       p90       p99     p99.9         max
+MarketBook, no prefetch              10000000       478       800      1112      6003     1776713
+MarketBook, prefetch 8 then 4        10000000       124       323       540      2880      585514
+unordered_map + map                  10000000      1066      1721      2575     22064     1451384

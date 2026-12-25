@@ -1,0 +1,53 @@
+== bench_idmap ==
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz | gcc 13.3.0
+pinned: 1 | load average: 1.89 (above ~1 means noisy)
+timer overhead: p50 26.7 ns, p99 38.1 ns (included in all latencies below)
+
+--- 10000 live ids, 2000000 of each operation ---
+throughput                            M ops/s      ns/op       best      worst
+IdMap          insert                  139.87       7.15       6.79       9.05
+unordered_map  insert                   25.47      39.26      32.76      64.51
+IdMap          find                    255.83       3.91       3.69       5.46
+unordered_map  find                     60.78      16.45      14.69      24.44
+IdMap          take                     69.75      14.34      13.57      18.37
+unordered_map  take                     20.95      47.74      38.66      80.51
+latency (ns)                          samples       p50       p90       p99     p99.9         max
+IdMap          insert                 2000000        69       127       218       462      100549
+unordered_map  insert                 2000000        62        98       160       325     2405451
+IdMap          find                   2000000        54       119       192       464      183910
+unordered_map  find                   2000000        49        73       160       346      281650
+IdMap          take                   2000000        72       136       222       481      212811
+unordered_map  take                   2000000        76        98       195       420      227944
+
+--- 100000 live ids, 2000000 of each operation ---
+throughput                            M ops/s      ns/op       best      worst
+IdMap          insert                   70.70      14.14      13.40      15.41
+unordered_map  insert                   16.60      60.23      54.06      64.25
+IdMap          find                    118.08       8.47       7.76       9.09
+unordered_map  find                     36.55      27.36      25.06      29.56
+IdMap          take                     38.22      26.16      24.71      28.69
+unordered_map  take                      9.34     107.06      93.84     117.59
+latency (ns)                          samples       p50       p90       p99     p99.9         max
+IdMap          insert                 2000000       118       253       464       723      651275
+unordered_map  insert                 2000000       103       415      1013      1660      220265
+IdMap          find                   2000000        94       213       420       624      248141
+unordered_map  find                   2000000       278       560       887      2300      744366
+IdMap          take                   2000000       122       260       470       750      281295
+unordered_map  take                   2000000       367       693      1059      5760     1981301
+
+--- 1000000 live ids, 2000000 of each operation ---
+throughput                            M ops/s      ns/op       best      worst
+IdMap          insert                   28.76      34.77      31.56      35.41
+unordered_map  insert                    7.26     137.82     130.68     161.33
+IdMap          find                     49.71      20.12      18.80      20.24
+unordered_map  find                     11.41      87.61      81.86     100.44
+IdMap          take                     14.76      67.74      63.35      69.57
+unordered_map  take                      2.48     403.33     368.29     423.54
+latency (ns)                          samples       p50       p90       p99     p99.9         max
+IdMap          insert                 2000000       198       335       499      1104      241338
+unordered_map  insert                 2000000        85       552      1470      2971      153336
+IdMap          find                   2000000       188       306       474       880      187565
+unordered_map  find                   2000000       620       921      1318     12434      389627
+IdMap          take                   2000000       214       367       518      1287      507725
+unordered_map  take                   2000000       784      1120      1584     18407     1167223
+

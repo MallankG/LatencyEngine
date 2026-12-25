@@ -1,0 +1,78 @@
+exchange + market maker + random traders: 20000 orders/s for 5 s
+
+--- load generator ---
+sent 100000 in 5.00 s (20000/s): 50447 adds, 12901 immediate-or-cancel, 36652 cancels
+fills 32102, rejects 0 (mostly cancels of orders that just filled)
+
+latency (ns)                          samples       p50       p90       p99     p99.9         max
+order sent -> reply received           100000     17676     30964    273069   1474573     2228296
+order sent later than planned          100000       358       872    526633   2137741     4913678
+trader: quoting AAPL
+
+--- trader (stopped) ---
+quotes: all cancelled
+feed: 187397 packets (93693 duplicates), 1 gaps, 1 retransmit requests
+orders: 6 new, 1237 replace, 2 cancel, 0 rejected
+fills: 4 (400 shares), position 0, profit $0.00 (simulated, at mid)
+
+latency (ns)                          samples       p50       p90       p99     p99.9         max
+packet received -> decision              1222       369      7253     18407     30598       33266
+packet received -> order sent            1222      6552     14323     23283     33889       49068
+exchange: orders on tcp 127.0.0.1:31000, feeds 239.192.0.1:31001 and 239.192.0.2:31002, retransmit udp 31003
+
+--- exchange ---
+clients 5 (refused 0, too slow 0, protocol errors 0)
+commands 101245, reports 138739, journaled 101245
+market data: 103789 messages in 93699 packets (dropped on purpose: A 0, B 0)
+retransmit: 1 requests, 5 messages
+resting orders 1987, state hash cdbdb20dd9e09214
+
+latency (ns)                          samples       p50       p90       p99     p99.9         max
+command -> all events queued           101245       239       434      2986     14811      118902
+
+--- journal replay (hash must equal the exchange's state hash) ---
+101245 commands, 4 symbols, room for 1048576 orders
+run 1: hash cdbdb20dd9e09214, 172526 events, 1987 resting, 40.22 M commands/s
+run 2: hash cdbdb20dd9e09214, 172526 events, 1987 resting, 41.60 M commands/s
+both runs agree
+replay matches the live exchange
+
+=== with packet loss on both feeds ===
+exchange + market maker + random traders: 20000 orders/s for 5 s
+
+--- load generator ---
+sent 100000 in 5.00 s (20000/s): 50431 adds, 12847 immediate-or-cancel, 36722 cancels
+fills 31956, rejects 0 (mostly cancels of orders that just filled)
+
+latency (ns)                          samples       p50       p90       p99     p99.9         max
+order sent -> reply received           100000     15543     22918    748988   2574649     7566683
+order sent later than planned          100000       409       746     85821   1178097     2480066
+trader: quoting AAPL
+
+--- trader (stopped) ---
+quotes: all cancelled
+feed: 188056 packets (91290 duplicates), 291 gaps, 603 retransmit requests
+orders: 582 new, 1368 replace, 578 cancel, 0 rejected
+fills: 4 (400 shares), position 0, profit $0.00 (simulated, at mid)
+
+latency (ns)                          samples       p50       p90       p99     p99.9         max
+packet received -> decision              2453       750     10971     21820    165790     1058040
+packet received -> order sent            2453      6674     17188     31939    169691     1060969
+exchange: orders on tcp 127.0.0.1:31000, feeds 239.192.0.1:31001 and 239.192.0.2:31002, retransmit udp 31003
+
+--- exchange ---
+clients 5 (refused 0, too slow 0, protocol errors 0)
+commands 102528, reports 139905, journaled 102528
+market data: 105136 messages in 95362 packets (dropped on purpose: A 1907, B 1362)
+retransmit: 603 requests, 1280 messages
+resting orders 1955, state hash 747d26c677d82bd0
+
+latency (ns)                          samples       p50       p90       p99     p99.9         max
+command -> all events queued           102528       206       460      3611     15969      188009
+
+--- journal replay (hash must equal the exchange's state hash) ---
+102528 commands, 4 symbols, room for 1048576 orders
+run 1: hash 747d26c677d82bd0, 174408 events, 1955 resting, 39.09 M commands/s
+run 2: hash 747d26c677d82bd0, 174408 events, 1955 resting, 40.86 M commands/s
+both runs agree
+replay matches the live exchange
