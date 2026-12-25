@@ -143,6 +143,9 @@ public:
     // ~55 packets: small enough to fit a default kernel receive buffer.
     static constexpr std::uint64_t kMaxRequest = 2048;
     static_assert(kMaxRequest <= kWindow);
+    // How long a packet's word counts, in request timeouts: 200 * 5 ms = 1 s,
+    // which is ten heartbeats of the exchange.
+    static constexpr std::uint64_t kClaimTimeouts = 200;
 
     template <class Deliver>
     LE_INLINE MoldStatus on_packet(const std::uint8_t* p, std::size_t len, Deliver&& deliver) {
@@ -164,6 +167,7 @@ public:
 
         const std::uint64_t end = h.sequence + n;  // one past the last message
         if (end > seen_end_) seen_end_ = end;
+        if (end > recent_end_) recent_end_ = end;
         if (LE_UNLIKELY(h.sequence > expected_ || holding_)) {
             keep(p, h.sequence, n);
             return MoldStatus::Gap;
@@ -214,6 +218,17 @@ public:
     // slow answer does not turn into a flood of requests.
     bool make_request(std::uint8_t* out, std::uint64_t now, std::uint64_t timeout) noexcept {
         if (!in_gap() || holding_ || !have_session_) return false;
+        // One forged packet with a huge number would leave us waiting for messages
+        // that do not exist. But the real exchange repeats how far it is with every
+        // packet, at least with its heartbeats. So believe only the highest number
+        // seen lately. If that was too low, the next real packet corrects it.
+        if (now - claims_since_ >= kClaimTimeouts * timeout) {
+            claims_since_ = now;
+            if (recent_end_ != 0) seen_end_ = std::max(recent_end_, expected_);
+            recent_end_ = 0;
+            asked_to_ = std::min(asked_to_, seen_end_);
+            if (!in_gap()) return false;
+        }
         if (expected_ != stuck_at_) {
             stuck_at_ = expected_;
             stuck_since_ = now;
@@ -292,6 +307,7 @@ private:
     bool have_session_ = false, holding_ = false;
     std::uint64_t expected_ = 1;
     std::uint64_t seen_end_ = 1;   // one past the highest number known to exist
+    std::uint64_t recent_end_ = 0, claims_since_ = 0;  // the same, but only of late
     std::uint64_t asked_to_ = 0;   // every hole below this has been asked for
     std::uint64_t stuck_at_ = 0, stuck_since_ = 0;  // expected_ has not moved since then
     MappedArray<Slot> slots_{kWindow, Pages::Prefault};

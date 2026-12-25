@@ -3,12 +3,14 @@
 // ("run to completion"): receive -> book -> strategy -> risk -> send. Handing the
 // work to a second thread would cost more (~100 ns per hop) than the work itself.
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "le/book/market_book.hpp"
 #include "le/common/clock.hpp"
 #include "le/common/histogram.hpp"
 #include "le/exchange/itch_encode.hpp"
+#include "le/exchange/snapshot.hpp"
 #include "le/net/mold_udp.hpp"
 #include "le/net/order_entry.hpp"
 #include "le/net/socket.hpp"
@@ -28,6 +30,9 @@ struct TraderConfig {
     RiskLimits risk;
     std::uint64_t stale_ns = 1'000'000'000;           // feed silent this long: pull quotes
     std::uint64_t retransmit_timeout_ns = 5'000'000;  // ask again after this
+    // Where to get the books when joining late. None = by retransmission.
+    std::optional<net::Endpoint> snapshot;
+    std::uint64_t snapshot_timeout_ns = 5'000'000'000;  // then retransmission after all
 };
 
 class Trader {
@@ -38,6 +43,7 @@ public:
         std::uint64_t news = 0, replaces = 0, cancels = 0;
         std::uint64_t fills = 0, shares = 0, rejects = 0;
         std::uint64_t risk[kRiskResults] = {};
+        std::uint64_t snapshot_messages = 0;  // 0 = joined without a snapshot
     };
 
     // Opens the feeds first. Messages sent before connect() are then waiting in
@@ -50,7 +56,10 @@ public:
           book_(cfg.max_orders),
           risk_(cfg.risk, 1e9 / ns_per_tick()),
           stale_ticks_(to_ticks(cfg.stale_ns)),
-          retransmit_ticks_(to_ticks(cfg.retransmit_timeout_ns)) {}
+          retransmit_ticks_(to_ticks(cfg.retransmit_timeout_ns)),
+          joining_(cfg.snapshot.has_value()) {
+        if (joining_) rx_.hold();  // collect the live feed until the snapshot is here
+    }
 
     void connect(const net::Endpoint& orders, const net::Endpoint& retransmit) {
         orders_ = net::OrderClient(orders, cfg_.login);
@@ -58,6 +67,11 @@ public:
         net::hint_option(retransmit_, SOL_SOCKET, SO_RCVBUF, 8 << 20);
         net::hint_option(retransmit_, SOL_SOCKET, SO_RCVBUFFORCE, 8 << 20);
         was_connected_ = true;
+        if (!joining_) return;
+        join_until_ = mono_ns() + cfg_.snapshot_timeout_ns;
+        try {
+            snapshot_.emplace(*cfg_.snapshot, cfg_.max_orders);
+        } catch (const std::system_error&) {}  // no such service: join() falls back
     }
 
     // One turn of the hot loop. Returns true if there was anything to do.
@@ -70,6 +84,7 @@ public:
             if (!a && !b) break;
             busy = true;
         }
+        if (LE_UNLIKELY(joining_)) join();
         if (LE_UNLIKELY(rx_.in_gap())) recover();
         busy |= orders_.poll([this](const net::ExecReport& r) { on_report(r); });
         if (LE_UNLIKELY(was_connected_ && !orders_.connected())) on_disconnect();
@@ -148,10 +163,7 @@ private:
         ++stats_.packets;
         const bool was_gap = rx_.in_gap();
         const net::MoldStatus st = rx_.on_packet(p, n, [this](const std::uint8_t* m, std::size_t len) {
-            // Our stock's number is announced once, in the directory.
-            if (LE_UNLIKELY(len == 39 && m[0] == 'R' && std::memcmp(m + 11, stock_.data(), 8) == 0))
-                locate_ = itch::load_be<std::uint16_t>(m + 1);
-            if (LE_UNLIKELY(book_.apply(m, len) != itch::ParseResult::Ok)) ++stats_.bad_messages;
+            on_message(m, len);
         });
         if (LE_UNLIKELY(st == net::MoldStatus::Malformed || st == net::MoldStatus::WrongSession)) {
             ++stats_.bad_packets;
@@ -174,6 +186,34 @@ private:
         if (st == net::MoldStatus::Duplicate && ok == quoting_allowed_) return;
         quoting_allowed_ = ok;
         requote(received);
+    }
+
+    LE_INLINE void on_message(const std::uint8_t* m, std::size_t len) {
+        // Our stock's number is announced once, in the directory.
+        if (LE_UNLIKELY(len == 39 && m[0] == 'R' && std::memcmp(m + 11, stock_.data(), 8) == 0))
+            locate_ = itch::load_be<std::uint16_t>(m + 1);
+        if (LE_UNLIKELY(book_.apply(m, len) != itch::ParseResult::Ok)) ++stats_.bad_messages;
+    }
+
+    // Late start: load the snapshot, then go on with the live messages that were
+    // collected meanwhile. If there is no usable snapshot, start at number 1 and
+    // let the retransmission server fill in the past.
+    LE_COLD void join() {
+        if (!was_connected_) return;  // connect() was not called yet
+        const auto st = snapshot_ ? snapshot_->poll() : SnapshotClient::Status::Failed;
+        const bool failed = st == SnapshotClient::Status::Failed || mono_ns() > join_until_;
+        if (!failed && (st == SnapshotClient::Status::Working || !rx_.have_session())) return;
+        const auto deliver = [this](const std::uint8_t* m, std::size_t len) { on_message(m, len); };
+        joining_ = false;
+        // Another session name: the service still shows an earlier run of the exchange.
+        if (failed || snapshot_->info().session != rx_.session()) {
+            rx_.join(1, deliver);
+        } else {
+            stats_.snapshot_messages = snapshot_->info().messages;
+            snapshot_->for_each(deliver);
+            rx_.join(snapshot_->info().next, deliver);
+        }
+        snapshot_.reset();
     }
 
     // The stream has no holes, so a book error means our picture is wrong for good
@@ -430,6 +470,9 @@ private:
     RiskGate risk_;
     std::int64_t cash_ = 0;
     std::uint64_t stale_ticks_, retransmit_ticks_;
+    bool joining_;  // waiting for a snapshot
+    std::uint64_t join_until_ = 0;
+    std::optional<SnapshotClient> snapshot_;
     Stats stats_;
     std::uint64_t gap_since_ = 0;
     Histogram to_decision_, to_sent_, gap_time_;

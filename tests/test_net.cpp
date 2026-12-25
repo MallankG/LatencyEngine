@@ -387,6 +387,30 @@ TEST(Mold, AnyMixOfLossRepetitionAndReorderingGivesTheExactStream) {
     }
 }
 
+TEST(Mold, OneForgedHugeNumberIsForgottenAgain) {
+    Receiver r;
+    const auto p = make_packets(1, 100, 10);
+    r.feed(p[0]);
+    r.feed(control_packet(1ULL << 60, 0));
+    EXPECT_TRUE(r.rx.in_gap());
+    std::uint64_t now = 1'000'000;
+    requests_of(r, now, 10);  // asks for things nobody has
+    r.feed(p[1]);             // the real stream goes on
+    requests_of(r, now += 1999, 10);
+    EXPECT_TRUE(r.rx.in_gap());
+    requests_of(r, now += 1, 10);
+    EXPECT_FALSE(r.rx.in_gap());
+    r.feed(p[3]);  // and a real gap is still noticed and repaired
+    EXPECT_TRUE(r.rx.in_gap());
+    const auto q = requests_of(r, now += 10, 10);
+    ASSERT_FALSE(q.empty());
+    EXPECT_EQ(q[0].sequence, 21U);
+    EXPECT_EQ(q[0].count, 10U);
+    r.feed(p[2]);
+    r.expect_messages(40);
+    EXPECT_FALSE(r.rx.in_gap());
+}
+
 TEST(Mold, HoldKeepsEverythingUntilTheSnapshotSaysWhereToStart) {
     const auto p = make_packets(1, 200, 10);
     const auto check = [&](std::uint64_t next, std::uint64_t first_asked) {

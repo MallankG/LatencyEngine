@@ -19,6 +19,8 @@ int main(int argc, char** argv) {
         cfg.feed_a = le::net::parse_endpoint(args.str("feed-a", "239.192.0.1:31001", "market data feed A"));
         cfg.feed_b = le::net::parse_endpoint(args.str("feed-b", "239.192.0.2:31002", "market data feed B"));
         cfg.interface_ip = args.str("interface", "127.0.0.1", "local IP of the multicast network card");
+        if (const auto from = args.str("snapshot", "", "le_snapshot address, for joining late, e.g. 127.0.0.1:31004"); !from.empty())
+            cfg.snapshot = le::net::parse_endpoint(from);
         const auto account = args.num("account", le::OwnerId{1}, "account id");
         const std::string accounts = args.str("accounts", "", "file with the line of that account");
         cfg.symbol = args.str("symbol", "AAPL", "stock to trade");
@@ -87,6 +89,9 @@ int main(int argc, char** argv) {
         std::printf("feed: %llu packets (%llu duplicates), %llu gaps, %llu retransmit requests%s\n",
                     ull(s.packets), ull(s.duplicates), ull(s.gaps), ull(s.retransmit_requests),
                     trader->receiver().in_gap() ? ", STILL MISSING DATA" : "");
+        if (cfg.snapshot)
+            std::printf("joined with a snapshot of %llu messages%s\n", ull(s.snapshot_messages),
+                        s.snapshot_messages ? "" : " (NOT AVAILABLE: used retransmission)");
         std::printf("orders: %llu new, %llu replace, %llu cancel, %llu rejected\n", ull(s.news),
                     ull(s.replaces), ull(s.cancels), ull(s.rejects));
         for (std::size_t i = 1; i < le::kRiskResults; ++i)
