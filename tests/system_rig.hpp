@@ -107,7 +107,7 @@ struct Rig {
 };
 
 using Line = std::tuple<Price, OrderId, Qty>;
-std::vector<Line> orders_of(const Book* book, Side side, const OrderPool& pool) {
+[[maybe_unused]] std::vector<Line> orders_of(const Book* book, Side side, const OrderPool& pool) {
     std::vector<Line> v;
     if (book == nullptr) return v;
     book->side(side).for_each([&](std::int32_t key, const Level& l) {

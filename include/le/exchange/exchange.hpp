@@ -254,6 +254,7 @@ public:
     }
 
 private:
+    friend struct ExchangeProbe;  // lets a test play the engine's part, event by event
     static constexpr std::uint32_t kListenerKey = 1000, kRetransmitKey = 1001;
     static constexpr std::uint32_t kCommandsPerTurn = 256;   // per session and io_poll
     static constexpr std::size_t kEventsPerPoll = 1024;  // then give input a turn

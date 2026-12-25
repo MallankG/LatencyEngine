@@ -136,4 +136,64 @@ TEST_F(Journal, EveryCorruptHeaderFieldIsNoticed) {
         EXPECT_NO_THROW(JournalReader{path_}) << "offset " << at;
     }
 }
+
+// ---------------- damaged ends ----------------
+
+TEST_F(Journal, EveryChangedBitOfARecordIsNoticed) {
+    write_some(5);
+    for (std::size_t bit = 0; bit < 8 * sizeof(JournalRecord); ++bit) {
+        const auto at = static_cast<std::streamoff>(kJournalDataOffset + 2 * sizeof(JournalRecord) + bit / 8);
+        std::ifstream f(path_, std::ios::binary);
+        f.seekg(at);
+        const char old = static_cast<char>(f.get());
+        poke(at, static_cast<char>(old ^ (1 << (bit % 8))));
+        EXPECT_THROW(JournalReader{path_}, std::runtime_error) << "bit " << bit;
+        const JournalReader r(path_, JournalTail::Cut);
+        EXPECT_EQ(r.records().size(), 2U);
+        EXPECT_EQ(r.lost(), 3U);
+        EXPECT_FALSE(r.clean());
+        poke(at, old);
+    }
+    EXPECT_TRUE(JournalReader(path_).clean());
+}
+
+TEST_F(Journal, ContinuesAfterTheLastGoodRecord) {
+    write_some(10);
+    poke(static_cast<std::streamoff>(kJournalDataOffset + 6 * sizeof(JournalRecord)), 0x55);
+    {
+        const JournalReader r(path_, JournalTail::Cut);
+        JournalWriter w(r, 20);
+        EXPECT_EQ(w.count(), 6U);
+        EXPECT_FALSE(JournalReader(path_).clean());  // open for writing
+        Command c;
+        c.token = 100;
+        ASSERT_TRUE(w.append(c));
+        // Records 8 to 10 of the old run were fine. They must not come back now.
+        EXPECT_EQ(JournalReader(path_, JournalTail::Cut).records().size(), 7U);
+    }
+    const JournalReader r(path_);
+    ASSERT_EQ(r.records().size(), 7U);
+    EXPECT_EQ(r.records()[5].command.token, 6U);
+    EXPECT_EQ(r.records()[6].command.token, 100U);
+    EXPECT_TRUE(r.clean());
+    EXPECT_EQ(fs::file_size(path_), kJournalDataOffset + 7 * sizeof(JournalRecord));
+}
+
+TEST_F(Journal, ACutFileCanBeContinuedToo) {
+    write_some(10);
+    fs::resize_file(path_, kJournalDataOffset + 4 * sizeof(JournalRecord) + 13);
+    const JournalReader r(path_, JournalTail::Cut);
+    EXPECT_EQ(r.records().size(), 4U);
+    EXPECT_EQ(r.lost(), 6U);
+}
+
+TEST_F(Journal, OnlyOneProcessMayWrite) {
+    JournalWriter w(path_, 1, 10, 100);
+    Command c;
+    ASSERT_TRUE(w.append(c));
+    const JournalReader r(path_, JournalTail::Cut);
+    EXPECT_THROW(JournalWriter(r, 100), std::system_error);
+    ASSERT_TRUE(w.append(c));
+    EXPECT_EQ(JournalReader(path_).records().size(), 2U);
+}
 }  // namespace

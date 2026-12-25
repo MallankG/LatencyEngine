@@ -240,6 +240,182 @@ TEST(Mold, ArbitrationAndRecoveryUnderRandomLoss) {
     r.expect_messages(3000);
 }
 
+std::vector<MoldHeader> requests_of(Receiver& r, std::uint64_t now, std::uint64_t timeout = 1000) {
+    std::vector<MoldHeader> v;
+    std::uint8_t out[kMoldHeader];
+    while (r.rx.make_request(out, now, timeout)) v.push_back(read_mold_header(out));
+    return v;
+}
+
+TEST(Mold, OnlyTheHolesAreRequested) {
+    Receiver r;
+    const auto p = make_packets(1, 100, 10);
+    for (const std::size_t i : {0U, 2U, 3U, 6U, 9U}) r.feed(p[i]);  // holes: 11-20, 41-60, 71-90
+    auto q = requests_of(r, 100);
+    ASSERT_EQ(q.size(), 3U);
+    EXPECT_EQ(q[0].sequence, 11U);
+    EXPECT_EQ(q[0].count, 10U);
+    EXPECT_EQ(q[1].sequence, 41U);
+    EXPECT_EQ(q[1].count, 20U);
+    EXPECT_EQ(q[2].sequence, 71U);
+    EXPECT_EQ(q[2].count, 20U);
+    EXPECT_TRUE(requests_of(r, 1099).empty());
+    r.feed(p[1]);  // the first hole closes, its answer to the second gets lost
+    r.expect_messages(40);
+    EXPECT_TRUE(requests_of(r, 1100).empty());  // progress: be patient again
+    q = requests_of(r, 2100);
+    ASSERT_EQ(q.size(), 1U);  // repeat what blocks us, not everything
+    EXPECT_EQ(q[0].sequence, 41U);
+    EXPECT_EQ(q[0].count, 20U);
+    r.feed(p[5]);
+    r.expect_messages(40);
+    r.feed(p[4]);
+    r.expect_messages(70);
+    r.feed(p[7]);
+    r.feed(p[8]);
+    r.expect_messages(100);
+    EXPECT_FALSE(r.rx.in_gap());
+}
+
+TEST(Mold, AGapLargerThanTheBufferIsRepairedStepByStep) {
+    constexpr std::uint64_t kLast = 3 * MoldReceiver::kWindow;
+    Receiver r;
+    const auto p = make_packets(1, kLast, 8);
+    r.feed(p[0]);
+    for (std::size_t i = 2; i < p.size(); ++i) EXPECT_EQ(r.feed(p[i]), MoldStatus::Gap);
+    r.expect_messages(8);
+    r.feed(p[1]);  // one packet frees everything that found room in the buffer
+    r.expect_messages(8 + MoldReceiver::kWindow);
+    EXPECT_TRUE(r.rx.in_gap());
+    std::uint64_t asked = 0;
+    for (std::uint64_t now = 1; r.rx.in_gap(); now += 2000) {
+        ASSERT_LT(now, 100'000U);
+        for (const MoldHeader& h : requests_of(r, now)) {
+            asked += h.count;
+            for (const auto& again : make_packets(h.sequence, h.sequence + h.count - 1, 40)) r.feed(again);
+        }
+    }
+    EXPECT_EQ(asked, kLast - 8 - MoldReceiver::kWindow);  // nothing was asked for twice
+    r.expect_messages(kLast);
+}
+
+TEST(Mold, AMessageTooLongForTheBufferIsNotStoredButStillArrives) {
+    const auto pack = [](std::uint64_t seq, std::size_t len) {
+        Packet out;
+        MoldPacketizer mold(kSession, seq);
+        const auto send = [&](const std::uint8_t* p, std::size_t n) { out.assign(p, p + n); };
+        const Packet big(len, static_cast<std::uint8_t>(seq));
+        mold.add(big.data(), big.size(), send);
+        mold.flush(send);
+        return out;
+    };
+    Receiver r;
+    r.feed(pack(2, kMoldMaxMessage));
+    r.feed(pack(3, 54));
+    r.feed(pack(4, 55));
+    r.feed(pack(1, 1));
+    EXPECT_EQ(r.got.size(), 1U);
+    const auto q = requests_of(r, 1);
+    ASSERT_EQ(q.size(), 2U);
+    EXPECT_EQ(q[0].sequence, 2U);
+    EXPECT_EQ(q[0].count, 1U);
+    EXPECT_EQ(q[1].sequence, 4U);
+    r.feed(pack(2, kMoldMaxMessage));
+    r.feed(pack(4, 55));
+    ASSERT_EQ(r.got.size(), 4U);
+    EXPECT_EQ(r.got[1], std::string(kMoldMaxMessage, 2));
+    EXPECT_EQ(r.got[2], std::string(54, 3));
+    EXPECT_EQ(r.got[3], std::string(55, 4));
+}
+
+// Everything a network can do at once: two feeds, each losing, repeating and
+// reordering packets, broken packets in between, and a retransmit server whose
+// questions and answers get lost too. Out must come the exact stream.
+TEST(Mold, AnyMixOfLossRepetitionAndReorderingGivesTheExactStream) {
+    for (std::uint32_t seed = 1; seed <= 30; ++seed) {
+        std::mt19937 rng(seed);
+        constexpr std::uint64_t kLast = 6000;
+        const std::size_t loss = rng() % 60;          // percent
+        const std::size_t shuffle = 1 + rng() % 60; // how far a packet can be late
+        std::vector<Packet> wire;
+        for (int feed = 0; feed < 2; ++feed)
+            for (const auto& p : make_packets(1, kLast, 1 + rng() % 12)) {
+                if (rng() % 100 < loss) continue;
+                wire.push_back(p);
+                if (rng() % 10 == 0) wire.push_back(p);
+            }
+        // Merge the feeds, then swap packets that are close to each other.
+        std::stable_sort(wire.begin(), wire.end(), [](const Packet& a, const Packet& b) {
+            return read_mold_header(a.data()).sequence < read_mold_header(b.data()).sequence;
+        });
+        for (std::size_t i = 0; i + shuffle < wire.size(); ++i) std::swap(wire[i], wire[i + rng() % shuffle]);
+
+        Receiver r;
+        std::uint64_t now = 0;
+        std::vector<Packet> answers;
+        const auto serve = [&] {
+            for (const MoldHeader& h : requests_of(r, ++now, 5)) {
+                EXPECT_LE(h.sequence + h.count, kLast + 1);
+                if (rng() % 4 == 0) continue;  // question lost
+                for (const auto& p : make_packets(h.sequence, h.sequence + h.count - 1, 9))
+                    if (rng() % 4) answers.push_back(p);
+            }
+            std::shuffle(answers.begin(), answers.end(), rng);
+            while (!answers.empty() && rng() % 3) {
+                r.feed(answers.back());
+                answers.pop_back();
+            }
+        };
+        for (const auto& p : wire) {
+            if (rng() % 20 == 0) {  // broken packets must not disturb anything
+                Packet bad = p;
+                bad.resize(rng() % bad.size());
+                EXPECT_EQ(r.feed(bad), MoldStatus::Malformed);
+            }
+            r.feed(p);
+            if (rng() % 4 == 0) serve();
+        }
+        while (r.rx.expected() <= kLast && now < 100'000) {
+            r.feed(control_packet(kLast + 1, 0));
+            serve();
+        }
+        r.expect_messages(kLast);
+        if (HasFatalFailure()) {
+            ADD_FAILURE() << "seed " << seed;
+            return;
+        }
+    }
+}
+
+TEST(Mold, HoldKeepsEverythingUntilTheSnapshotSaysWhereToStart) {
+    const auto p = make_packets(1, 200, 10);
+    const auto check = [&](std::uint64_t next, std::uint64_t first_asked) {
+        Receiver r;
+        r.rx.hold();
+        EXPECT_TRUE(r.rx.in_gap());
+        for (std::size_t i = 10; i < 15; ++i) EXPECT_EQ(r.feed(p[i]), MoldStatus::Gap);  // from 101 on
+        EXPECT_TRUE(r.got.empty());
+        EXPECT_TRUE(requests_of(r, 1).empty());
+        r.rx.join(next, [&](const std::uint8_t* m, std::size_t n) { r.got.emplace_back(m, m + n); });
+        if (first_asked != 0) {
+            const auto q = requests_of(r, 1);
+            ASSERT_EQ(q.size(), 1U);
+            EXPECT_EQ(q[0].sequence, first_asked);
+            EXPECT_EQ(q[0].sequence + q[0].count, 101U);
+            for (const auto& again : make_packets(first_asked, 100, 10)) r.feed(again);
+        }
+        for (std::size_t i = 15; i < 20; ++i) EXPECT_EQ(r.feed(p[i]), MoldStatus::Delivered);
+        ASSERT_EQ(r.got.size(), 201 - next);
+        for (std::uint64_t n = next; n <= 200; ++n) ASSERT_EQ(r.got[n - next], text_of(n));
+        EXPECT_FALSE(r.rx.in_gap());
+    };
+    check(123, 0);   // in the middle of what is waiting
+    check(101, 0);   // exactly at its start
+    check(151, 0);   // exactly behind it
+    check(90, 90);   // the snapshot is a little older
+    check(1, 1);     // no snapshot: everything from the start
+}
+
 TEST(Mold, HistoryKeepsTheNewestMessages) {
     MoldHistory h(8);
     EXPECT_EQ(h.oldest(), 1U);
