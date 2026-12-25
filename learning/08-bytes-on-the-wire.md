@@ -55,7 +55,7 @@ If you expect 501 and receive 505, then 501 to 504 are missing. That is a **gap*
 Three defences:
 
 1. **Two copies.** The same packets go out on feed A and feed B. Use whichever comes first and ignore the other. Both feeds simply go into one `MoldReceiver`: the second copy has an old number, so it is a duplicate.
-2. **Ask again.** If both are lost, request the missing range over a separate UDP port. We use **go-back-N**: throw away what comes after the gap and ask for everything from the gap on. It is simple, though it resends more than needed.
+2. **Ask again.** If both are lost, request the missing messages over a separate UDP port. Packets that arrive early wait in a **reorder buffer** until the hole is filled. The simpler way is **go-back-N**: throw away everything after the gap and ask for all of it again. Our first version did that. [Decision 027](../docs/architecture/decisions/027-reorder-buffer.md) says why we changed it.
 3. **Heartbeats.** What if the *last* packet is lost and then it goes quiet? Empty packets carry the next sequence number, so you still notice.
 
 While there is a gap, the trader cancels its quotes. Not trading is better than trading on a wrong book.
@@ -78,7 +78,7 @@ One packet per message is wasteful. Waiting to fill a packet adds delay. The ans
 
 1. **By hand:** write the 19 bytes of a delete message for order 258. Check with `encode_delete`.
 2. **Run it:** start the exchange so that it drops packets (see `--help`) and watch the trader recover.
-3. **Build it:** replace go-back-N with a buffer that keeps the early packets.
+3. **Think:** the reorder buffer holds 4,096 messages. What should happen when the gap is larger? Check your answer in `Mold.AGapLargerThanTheBufferIsRepairedStepByStep`.
 
 ## Questions
 

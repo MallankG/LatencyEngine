@@ -53,6 +53,15 @@ public:
         if (r.ec != std::errc{} || r.ptr != end) fail("bad number for --" + std::string(name));
         return v;
     }
+    // The next word that is not an option, or "" if there is none.
+    std::string word() {
+        for (auto& g : given_)
+            if (!g.used && !g.text.starts_with("-")) {
+                g.used = true;
+                return g.text;
+            }
+        return "";
+    }
     void done() const {
         for (const auto& g : given_)
             if (g.text == "--help" || g.text == "-h") {

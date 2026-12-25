@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "le/exchange/itch_encode.hpp"
 #include "le/itch/codec.hpp"
 
 namespace {
@@ -27,6 +28,9 @@ struct Recorder {  // remembers the last callback
     std::string stock;
 
     void on_system(char c, std::uint64_t t) { what += "system", code = c, ts = t; }
+    void on_trading_action(SymbolId s, char state, std::uint64_t t) {
+        what += "action", sym = s, code = state, ts = t;
+    }
     void on_directory(SymbolId s, const char* st) {
         what += "directory", sym = s, stock.assign(st, 8);
     }
@@ -133,6 +137,14 @@ TEST(Itch, SystemEventAndDirectory) {
     EXPECT_EQ(d.stock, "MSFT    ");
 }
 
+TEST(Itch, TradingAction) {
+    const Recorder r = decode(header('H') + text("MSFT    ") + text("Q ") + text("    "));
+    EXPECT_EQ(r.what, "action");
+    EXPECT_EQ(r.sym, 0x0102);
+    EXPECT_EQ(r.code, 'Q');
+    EXPECT_EQ(r.ts, kTs);
+}
+
 TEST(Itch, EncodeThenParseGivesTheSameValues) {
     std::mt19937_64 rng(4);
     std::array<std::uint8_t, itch::kMaxMessage> buf{};
@@ -154,6 +166,11 @@ TEST(Itch, EncodeThenParseGivesTheSameValues) {
                     r.qty == qty && r.price == price && r.ts == ts);
         r = round_trip(itch::encode_execute(buf.data(), sym, id, qty, id2, ts));
         ASSERT_TRUE(r.what == "execute" && r.id == id && r.qty == qty && r.ts == ts);
+        r = round_trip(
+            itch::encode_execute_with_price(buf.data(), sym, id, qty, id2, price, ts));
+        ASSERT_TRUE(r.what == "execute" && r.id == id && r.qty == qty && r.ts == ts);
+        r = round_trip(itch::encode_trading_action(buf.data(), sym, "TEST    ", 'Q', ts));
+        ASSERT_TRUE(r.what == "action" && r.sym == sym && r.code == 'Q' && r.ts == ts);
         r = round_trip(itch::encode_cancel(buf.data(), sym, id, qty, ts));
         ASSERT_TRUE(r.what == "cancel" && r.id == id && r.qty == qty && r.ts == ts);
         r = round_trip(itch::encode_delete(buf.data(), sym, id, ts));
@@ -175,6 +192,67 @@ TEST(Itch, EncodersProduceTheDocumentedBytes) {
     Bytes want = add_message();
     want[3] = want[4] = 0;  // we always send tracking number 0
     EXPECT_EQ(Bytes(buf.begin(), buf.begin() + static_cast<std::ptrdiff_t>(n)), want);
+}
+
+// Which public messages each engine event becomes, byte for byte.
+std::vector<Bytes> published(const Event& e) {
+    std::vector<Bytes> out;
+    std::uint64_t match_no = 0x41;
+    encode_event(e, {pad_ticker("OTHER"), pad_ticker("AAPL")}, match_no,
+                 [&](const std::uint8_t* m, std::size_t n) { out.emplace_back(m, m + n); });
+    return out;
+}
+Bytes header_of(char type) {  // symbol 1 is locate 2; tracking number 0
+    Bytes h = header(type);
+    h[1] = 0, h[2] = 2, h[3] = h[4] = 0;
+    return h;
+}
+Event sample(EventType t) {
+    Event e;
+    e.type = t;
+    e.symbol = 1;
+    e.order_id = kIdValue;
+    e.other_id = 9;
+    e.qty = kQtyValue;
+    e.price = kPriceValue;
+    e.ts = kTs;
+    return e;
+}
+const Bytes kNine = {0, 0, 0, 0, 0, 0, 0, 9}, kMatch = {0, 0, 0, 0, 0, 0, 0, 0x42};
+
+TEST(ItchEncode, AReplenishedIcebergLooksLikeANewOrder) {
+    Event e = sample(EventType::Replenished);
+    e.leaves = 5'000'000;  // the hidden size must not leak
+    EXPECT_EQ(published(e), (std::vector<Bytes>{header_of('A') + kNine + text("B") + kQty +
+                                                text("AAPL    ") + kPrice}));
+}
+TEST(ItchEncode, ANormalTradeShowsOnlyTheRestingOrder) {
+    EXPECT_EQ(published(sample(EventType::Trade)),
+              (std::vector<Bytes>{header_of('E') + kId + kQty + kMatch}));
+}
+TEST(ItchEncode, AnAuctionTradeShowsBothOrders) {
+    Event e = sample(EventType::Trade);
+    e.auction = 1;
+    const Bytes rest = kQty + kMatch + text("N") + kPrice;
+    EXPECT_EQ(published(e), (std::vector<Bytes>{header_of('C') + kId + rest,
+                                                header_of('C') + kNine + rest}));
+}
+TEST(ItchEncode, AuctionStartAndEnd) {
+    const auto action = [](const char* state) {
+        return header_of('H') + text("AAPL    ") + text(state) + text("     ");
+    };
+    EXPECT_EQ(published(sample(EventType::AuctionStarted)), (std::vector<Bytes>{action("Q")}));
+    EXPECT_EQ(published(sample(EventType::Uncrossed)),
+              (std::vector<Bytes>{header_of('Q') + Bytes(4, 0) + kQty + text("AAPL    ") + kPrice +
+                                      kMatch + text("H"),
+                                  action("T")}));
+}
+TEST(ItchEncode, PrivateEventsStayPrivate) {
+    for (const EventType t : {EventType::Accepted, EventType::Rejected, EventType::Canceled})
+        EXPECT_TRUE(published(sample(t)).empty());  // Canceled with on_book = 0
+    Event hidden_cut = sample(EventType::Reduced);
+    hidden_cut.qty = 0;
+    EXPECT_TRUE(published(hidden_cut).empty());
 }
 
 // Sizes copied from the Nasdaq TotalView-ITCH 5.0 specification.

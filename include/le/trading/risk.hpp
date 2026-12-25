@@ -6,6 +6,7 @@
 #include <cstdlib>
 
 #include "le/common/platform.hpp"
+#include "le/common/token_bucket.hpp"
 #include "le/common/types.hpp"
 
 namespace le {
@@ -29,9 +30,7 @@ struct RiskLimits {
 class RiskGate {
 public:
     RiskGate(const RiskLimits& l, double ticks_per_second)
-        : limits_(l),
-          interval_(static_cast<std::uint64_t>(ticks_per_second / l.messages_per_second)),
-          burst_ticks_(interval_ * (l.burst ? l.burst - 1 : 0)) {}
+        : limits_(l), rate_(l.messages_per_second, l.burst, ticks_per_second) {}
 
     // Asks permission for a new order, or for the new size of a replaced one.
     // On Ok the shares count as open until release() or on_fill(). A replace
@@ -48,13 +47,15 @@ public:
         const std::int64_t away = static_cast<std::int64_t>(price) - reference;
         if (LE_UNLIKELY(reference <= 0 || std::llabs(away) > limits_.collar))
             return RiskResult::PriceCollar;
-        if (LE_UNLIKELY(!take_token(now))) return RiskResult::RateLimit;
+        if (LE_UNLIKELY(!rate_.take(now))) return RiskResult::RateLimit;
         open_[index_of(side)] += qty;
         return RiskResult::Ok;
     }
     // Cancels only ever reduce risk, so they are counted but never refused.
-    LE_INLINE void on_cancel_sent(std::uint64_t now) noexcept { (void)take_token(now); }
+    LE_INLINE void on_cancel_sent(std::uint64_t now) noexcept { (void)rate_.take(now); }
 
+    // An order that was in the market before we were (left by an earlier run).
+    void adopt(Side side, Qty qty) noexcept { open_[index_of(side)] += qty; }
     // Shares that are no longer open: rejected, cancelled or replaced.
     LE_INLINE void release(Side side, Qty qty) noexcept { open_[index_of(side)] -= qty; }
     LE_INLINE void on_fill(Side side, Qty qty) noexcept {
@@ -71,18 +72,8 @@ public:
     std::int64_t open(Side s) const noexcept { return open_[index_of(s)]; }
 
 private:
-    // Token bucket without a bucket: remember the time at which it would be full
-    // again. Each message pushes that time one interval further. If it is more
-    // than a burst ahead of now, the bucket is empty. One number, no refill timer.
-    LE_INLINE bool take_token(std::uint64_t now) noexcept {
-        if (full_at_ > now + burst_ticks_) return false;
-        full_at_ = (full_at_ > now ? full_at_ : now) + interval_;
-        return true;
-    }
-
     RiskLimits limits_;
-    std::uint64_t interval_, burst_ticks_;
-    std::uint64_t full_at_ = 0;
+    TokenBucket rate_;
     std::int64_t position_ = 0;
     std::int64_t open_[2] = {0, 0};
     std::atomic<bool> killed_{false};

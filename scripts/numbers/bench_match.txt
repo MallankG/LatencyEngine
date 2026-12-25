@@ -1,61 +1,61 @@
 == bench_match ==
 cpu: Intel(R) Xeon(R) Processor @ 2.10GHz | gcc 13.3.0
-pinned: 1 | load average: 1.08 (above ~1 means noisy)
-timer overhead: p50 23.8 ns, p99 30.5 ns (included in all latencies below)
+pinned: 1 | load average: 0.81 (above ~1 means noisy)
+timer overhead: p50 23.8 ns, p99 24.8 ns (included in all latencies below)
 
 --- ~998 live orders, 1 symbol(s), 1000000 measured commands ---
 throughput                            M ops/s      ns/op       best      worst
-MatchingEngine                          40.60      24.63      24.34      27.48
-ReferenceEngine                         11.69      85.53      83.75      88.31
+MatchingEngine                          39.96      25.02      24.90      30.05
+ReferenceEngine                         10.85      92.14      90.69      93.69
 latency (ns)                          samples       p50       p90       p99     p99.9         max
-Matching   new, rests                 1427340        51        58        80       289       80913
-Reference  new, rests                 1427340        98       131       194       333       76127
-Matching   new, trades                 262932        73        93       136       335      126550
-Reference  new, trades                 262932        96       177       278       419       37471
-Matching   cancel                     1112517        47        50        69       280       29266
-Reference  cancel                     1112517       110       138       198       348       93378
-Matching   replace                     197211        59        76       124       299       35731
-Reference  replace                     197211       180       233       340       487       30553
+Matching   new, rests                 1427340        53        65        90       272       39176
+Reference  new, rests                 1427340       112       159       241       455      228252
+Matching   new, trades                 262932        77       104       153       320       30131
+Reference  new, trades                 262932       116       215       348       582       98162
+Matching   cancel                     1112517        48        55        76       266       42798
+Reference  cancel                     1112517       118       159       251       485      575920
+Matching   replace                     197211        63        85       134       280       65338
+Reference  replace                     197211       195       270       400       727       48906
 
 --- ~9985 live orders, 10 symbol(s), 1000000 measured commands ---
 throughput                            M ops/s      ns/op       best      worst
-MatchingEngine                          38.38      26.05      25.76      33.01
-ReferenceEngine                          9.12     109.70     108.36     114.24
+MatchingEngine                          37.66      26.55      26.28      34.28
+ReferenceEngine                          8.75     114.28     113.44     120.62
 latency (ns)                          samples       p50       p90       p99     p99.9         max
-Matching   new, rests                 1427709        55        63        86       274      660545
-Reference  new, rests                 1427709       120       172       262       464      253916
-Matching   new, trades                 262512        77       100       157       350       66004
-Reference  new, trades                 262512       119       234       411       708       49500
-Matching   cancel                     1112073        53        58       124       310       74794
-Reference  cancel                     1112073       143       204       344       601      312394
-Matching   replace                     197706        65        84       166       367       21770
-Reference  replace                     197706       229       323       525       910      138475
+Matching   new, rests                 1427709        55        64       108       300       46293
+Reference  new, rests                 1427709       130       178       257       575      166042
+Matching   new, trades                 262512        80       107       167       350       35278
+Reference  new, trades                 262512       131       240       382      1226       29290
+Matching   cancel                     1112073        54        59       123       306       85909
+Reference  cancel                     1112073       143       186       281      1523      191698
+Matching   replace                     197706        66        86       164       361       48125
+Reference  replace                     197706       229       300       438      2971       57644
 
 --- ~99999 live orders, 100 symbol(s), 1000000 measured commands ---
 throughput                            M ops/s      ns/op       best      worst
-MatchingEngine                          24.21      41.30      38.65      41.92
-ReferenceEngine                          3.63     275.42     268.27     374.03
+MatchingEngine                          23.58      42.41      39.29      51.69
+ReferenceEngine                          3.91     255.74     244.93     279.24
 latency (ns)                          samples       p50       p90       p99     p99.9         max
-Matching   new, rests                 1427388        58        72       154       375      134784
-Reference  new, rests                 1427388       154       331       647      1219      569113
-Matching   new, trades                 263052        90       166       268       472       38728
-Reference  new, trades                 263052       413       891      1554      5577     1169103
-Matching   cancel                     1112982        87       140       223       457      136617
-Reference  cancel                     1112982       601       895      1241      8228      458311
-Matching   replace                     196578       105       164       274       499       33777
-Reference  replace                     196578       685      1089      1683     18895      129364
+Matching   new, rests                 1427388        57        82       190       386      165854
+Reference  new, rests                 1427388       153       310       548       895      264310
+Matching   new, trades                 263052        96       174       285       495       48101
+Reference  new, trades                 263052       354       830      1440      4419       96131
+Matching   cancel                     1112982        96       132       236       441      342624
+Reference  cancel                     1112982       445       685       967      6308      373730
+Matching   replace                     196578       111       170       291       525      148695
+Reference  replace                     196578       540       891      1462      9874      187176
 
 --- ~100000 live orders, 1000 symbol(s), 1000000 measured commands ---
 throughput                            M ops/s      ns/op       best      worst
-MatchingEngine                          13.76      72.68      63.05     100.32
-ReferenceEngine                          2.10     475.24     409.49     688.10
+MatchingEngine                           9.90     101.03      63.10     118.50
+ReferenceEngine                          1.75     570.57     337.15     623.49
 latency (ns)                          samples       p50       p90       p99     p99.9         max
-Matching   new, rests                 1402041       126       227       407       647      705574
-Reference  new, rests                 1402041       411       739      1142      6003     2761627
-Matching   new, trades                 223377       219       379       605       944      277011
-Reference  new, trades                 223377       685      1386      2346     11398      285762
-Matching   cancel                     1167975       177       314       525       815      644973
-Reference  cancel                     1167975       891      1302      1805     20480     2381390
-Matching   replace                     206607       207       369       594       937      237898
-Reference  replace                     206607      1043      1615      2468     22186     1043446
+Matching   new, rests                 1402041       138       237       375       617      155668
+Reference  new, rests                 1402041       386       651      1028      6034     2547463
+Matching   new, trades                 223377       238       392       567       860      122741
+Reference  new, trades                 223377       586      1226      2072     11093       65305
+Matching   cancel                     1167975       176       283       441       700       51151
+Reference  cancel                     1167975       708      1066      1516     18651      293861
+Matching   replace                     206607       205       337       537       864       39739
+Reference  replace                     206607       860      1432      2224     21089      206562
 

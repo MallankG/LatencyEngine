@@ -7,6 +7,7 @@
 //   count 0      = heartbeat, sequence is the NEXT number to be sent
 //   count 0xFFFF = end of session
 //   A retransmit request is a bare header: "send me `count` from `sequence`".
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstring>
@@ -120,7 +121,7 @@ enum class MoldStatus : std::uint8_t {
     Delivered,     // at least one new message was handed over
     Duplicate,     // all of it was seen before (the slower of the A/B copies)
     Heartbeat,     // nothing new, and nothing missing
-    Gap,           // something before this packet is missing; packet dropped
+    Gap,           // something before this packet is missing; its messages wait
     EndOfSession,
     WrongSession,  // from another run of the exchange
     Malformed,     // lengths do not add up; nothing was delivered
@@ -130,11 +131,22 @@ enum class MoldStatus : std::uint8_t {
 // one gap-free stream. A/B arbitration needs no extra code: both feeds go in
 // here, the first copy of a number wins and the second is a duplicate.
 //
-// Recovery is "go-back-N": while something is missing, later packets are thrown
-// away and asked for again. Wasteful, but no reorder buffer to size or get
-// wrong, and with two feeds a real gap is rare.
+// While something is missing, later messages wait in a fixed-size buffer and only
+// the missing ones are asked for ("selective repeat"). Messages that are too far
+// ahead for the buffer are dropped and asked for again later, which is what
+// "go-back-N" does with everything.
 class MoldReceiver {
 public:
+    // Messages the buffer can look ahead. 64 bytes each, so 256 KB, which is not
+    // touched as long as nothing is missing.
+    static constexpr std::uint64_t kWindow = 4096;
+    // ~55 packets: small enough to fit a default kernel receive buffer.
+    static constexpr std::uint64_t kMaxRequest = 2048;
+    static_assert(kMaxRequest <= kWindow);
+    // How long a packet's word counts, in request timeouts: 200 * 5 ms = 1 s,
+    // which is ten heartbeats of the exchange.
+    static constexpr std::uint64_t kClaimTimeouts = 200;
+
     template <class Deliver>
     LE_INLINE MoldStatus on_packet(const std::uint8_t* p, std::size_t len, Deliver&& deliver) {
         if (LE_UNLIKELY(len < kMoldHeader)) return MoldStatus::Malformed;
@@ -148,13 +160,18 @@ public:
         if (LE_UNLIKELY(!have_session_)) {
             session_ = h.session;
             have_session_ = true;
+            if (holding_) expected_ = h.sequence;
         } else if (LE_UNLIKELY(h.session != session_)) {
             return MoldStatus::WrongSession;
         }
 
         const std::uint64_t end = h.sequence + n;  // one past the last message
         if (end > seen_end_) seen_end_ = end;
-        if (LE_UNLIKELY(h.sequence > expected_)) return MoldStatus::Gap;
+        if (end > recent_end_) recent_end_ = end;
+        if (LE_UNLIKELY(h.sequence > expected_ || holding_)) {
+            keep(p, h.sequence, n);
+            return MoldStatus::Gap;
+        }
         if (control) {
             if (in_gap()) return MoldStatus::Gap;
             return h.count == 0 ? MoldStatus::Heartbeat : MoldStatus::EndOfSession;
@@ -173,27 +190,63 @@ public:
             }
             m += 2 + mlen;
         }
+        // The hole may be filled now: go on with what has been waiting behind it.
+        if (LE_UNLIKELY(seen_end_ > expected_)) deliver_waiting(deliver);
         return MoldStatus::Delivered;
     }
 
     std::uint64_t expected() const noexcept { return expected_; }
-    bool in_gap() const noexcept { return seen_end_ > expected_; }
+    bool in_gap() const noexcept { return seen_end_ > expected_ || holding_; }
+    bool have_session() const noexcept { return have_session_; }
+    const MoldSession& session() const noexcept { return session_; }
 
-    // Writes a 20-byte retransmit request if one should go out now. After asking,
-    // stay quiet until the answer is in or `timeout` ticks pass, so a slow
-    // answer does not turn into a flood of requests.
-    bool make_request(std::uint8_t* out, std::uint64_t now, std::uint64_t timeout) noexcept {
-        if (!in_gap() || !have_session_) return false;
-        if (expected_ < asked_end_ && now - asked_at_ < timeout) return false;
-        const std::uint64_t n = std::min<std::uint64_t>(seen_end_ - expected_, kMaxRequest);
-        write_mold_header(out, {session_, expected_, static_cast<std::uint16_t>(n)});
-        asked_end_ = expected_ + n;
-        asked_at_ = now;
-        return true;
+    // Joining late with a snapshot: hold() before the first packet, then nothing
+    // is delivered and everything waits. join() once the snapshot is loaded: go on
+    // with number `next`. join(1) = no snapshot, get everything by retransmission.
+    void hold() noexcept { holding_ = true; }
+    template <class Deliver>
+    void join(std::uint64_t next, Deliver&& deliver) {
+        holding_ = false;
+        expected_ = next;
+        seen_end_ = std::max(seen_end_, next);
+        deliver_waiting(deliver);
     }
 
-    // ~55 packets: small enough to fit a default kernel receive buffer.
-    static constexpr std::uint64_t kMaxRequest = 2048;
+    // Writes a 20-byte retransmit request if one should go out now. Call again
+    // until it says no: with several holes there is one request for each. After
+    // asking, stay quiet until `timeout` ticks passed without any progress, so a
+    // slow answer does not turn into a flood of requests.
+    bool make_request(std::uint8_t* out, std::uint64_t now, std::uint64_t timeout) noexcept {
+        if (!in_gap() || holding_ || !have_session_) return false;
+        // One forged packet with a huge number would leave us waiting for messages
+        // that do not exist. But the real exchange repeats how far it is with every
+        // packet, at least with its heartbeats. So believe only the highest number
+        // seen lately. If that was too low, the next real packet corrects it.
+        if (now - claims_since_ >= kClaimTimeouts * timeout) {
+            claims_since_ = now;
+            if (recent_end_ != 0) seen_end_ = std::max(recent_end_, expected_);
+            recent_end_ = 0;
+            asked_to_ = std::min(asked_to_, seen_end_);
+            if (!in_gap()) return false;
+        }
+        if (expected_ != stuck_at_) {
+            stuck_at_ = expected_;
+            stuck_since_ = now;
+        } else if (asked_to_ > expected_ && now - stuck_since_ >= timeout) {
+            // Question or answer got lost. Only the first hole blocks us, so
+            // repeat only that one.
+            stuck_since_ = now;
+            write_request(out, expected_);
+            return true;
+        }
+        std::uint64_t from = std::max(asked_to_, expected_);
+        const std::uint64_t limit = std::min(seen_end_, expected_ + kMaxRequest);
+        while (from < limit && waiting(from)) ++from;
+        asked_to_ = from;
+        if (from >= limit) return false;
+        asked_to_ = write_request(out, from);
+        return true;
+    }
 
 private:
     static LE_INLINE bool lengths_ok(const std::uint8_t* p, std::size_t len, std::uint64_t n) {
@@ -208,12 +261,56 @@ private:
         return at == len;
     }
 
+    struct Slot {  // one cache line
+        std::uint64_t seq;  // which message is in here. 0 = never used
+        std::uint16_t len;
+        std::uint8_t data[54];
+    };
+    static_assert(sizeof(Slot) == 64 && sizeof(Slot::data) >= itch::kMaxMessage);
+
+    // Slots are never cleared: a slot counts only if it carries the wanted number.
+    bool waiting(std::uint64_t seq) const noexcept { return slots_[seq % kWindow].seq == seq; }
+
+    LE_COLD void keep(const std::uint8_t* p, std::uint64_t seq, std::uint64_t n) noexcept {
+        const std::uint8_t* m = p + kMoldHeader;
+        for (std::uint64_t i = 0; i < n; ++i, ++seq) {
+            const std::size_t mlen = itch::load_be<std::uint16_t>(m);
+            // seq - expected_ is huge for old numbers, so this drops both the ones
+            // we already have and the ones too far ahead.
+            if (seq - expected_ < kWindow && mlen <= sizeof(Slot::data)) {
+                Slot& s = slots_[seq % kWindow];
+                s.seq = seq;
+                s.len = static_cast<std::uint16_t>(mlen);
+                std::memcpy(s.data, m + 2, mlen);
+            }
+            m += 2 + mlen;
+        }
+    }
+    template <class Deliver>
+    LE_COLD void deliver_waiting(Deliver& deliver) {
+        while (waiting(expected_)) {
+            const Slot& s = slots_[expected_ % kWindow];
+            ++expected_;
+            deliver(static_cast<const std::uint8_t*>(s.data), std::size_t{s.len});
+        }
+    }
+    // Asks for the hole that starts at `from`. Returns its end.
+    std::uint64_t write_request(std::uint8_t* out, std::uint64_t from) const noexcept {
+        const std::uint64_t limit = std::min(seen_end_, from + kMaxRequest);
+        std::uint64_t to = from + 1;
+        while (to < limit && !waiting(to)) ++to;
+        write_mold_header(out, {session_, from, static_cast<std::uint16_t>(to - from)});
+        return to;
+    }
+
     MoldSession session_{};
-    bool have_session_ = false;
+    bool have_session_ = false, holding_ = false;
     std::uint64_t expected_ = 1;
     std::uint64_t seen_end_ = 1;   // one past the highest number known to exist
-    std::uint64_t asked_end_ = 0;  // last request covered numbers below this
-    std::uint64_t asked_at_ = 0;
+    std::uint64_t recent_end_ = 0, claims_since_ = 0;  // the same, but only of late
+    std::uint64_t asked_to_ = 0;   // every hole below this has been asked for
+    std::uint64_t stuck_at_ = 0, stuck_since_ = 0;  // expected_ has not moved since then
+    MappedArray<Slot> slots_{kWindow, Pages::Prefault};
 };
 
 }  // namespace le::net

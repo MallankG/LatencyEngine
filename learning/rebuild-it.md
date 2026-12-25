@@ -14,17 +14,19 @@ Reading code feels like understanding it. It is not the same. This plan gets you
 | 6 | `SideLadder`, first without cold | Ladder tests with nearby prices | One weekend |
 | 7 | Cold levels and recentering | All ladder tests pass | One weekend |
 | 8 | `match_and_rest` and `on_new` | `test_matching`, then the fuzz test | One weekend |
-| 9 | `MoldReceiver` | `test_net` passes | Two evenings |
+| 9 | `MoldReceiver`, first without the reorder buffer | `test_net` passes | One weekend |
+| 10 | Icebergs, then `Uncross` | `test_matching`, then the fuzz test | One weekend |
 
 ## Then add something of your own
 
 This is what makes it *your* project. Pick one, write a short decision record like the ones in `docs/architecture/decisions`, build it, test it, measure it:
 
-- **Snapshot channel:** a trader that starts late gets the current book instead of all past messages.
-- **Iceberg orders:** only part of the size is visible.
-- **Reorder buffer:** keep early packets instead of go-back-N. Measure recovery time with 1% loss.
-- **Opening auction:** collect orders, then find the one price that trades the most shares.
-- **Kernel bypass:** receive packets with AF_XDP and compare with normal sockets. Needs a real machine.
+- **Stop orders:** an order that sleeps until the price reaches a level, then becomes a normal one.
+- **Two matching threads:** split the stocks between them and merge their market data.
+- **Imbalance messages:** during an auction, publish the price and size it would have now.
+- **Order limits by price:** refuse orders that are too far from the market. This also stops the "recenter ping-pong" from [SECURITY.md](../docs/SECURITY.md).
+- **A backup exchange:** a second process follows the journal and takes over when the first one dies.
+- **Kernel bypass on a real card:** run `--xdp` on hardware and compare zero copy with copy.
 
 ## Explain it out loud
 

@@ -5,7 +5,7 @@
 #include <random>
 #include <thread>
 
-#include "app.hpp"
+#include "login.hpp"
 #include "le/common/clock.hpp"
 #include "le/common/histogram.hpp"
 #include "le/common/thread.hpp"
@@ -40,6 +40,8 @@ int main(int argc, char** argv) {
         const double rate = args.num("rate", 20'000.0, "messages per second over all clients");
         const double seconds = args.num("seconds", 5.0, "how long to send");
         const auto clients = args.num("clients", 4U, "TCP connections (the exchange allows 16)");
+        const auto account = args.num("account", OwnerId{100}, "account of the first client, the next has +1, ...");
+        const std::string accounts = args.str("accounts", "", "file with their secrets, as for le_exchange");
         const auto symbols = args.num("symbols", 1U, "trade the first n symbols of the exchange");
         const auto max_resting = args.num("resting", 500U, "orders each client leaves in the book");
         const auto seed = args.num("seed", std::uint64_t{1}, "random seed");
@@ -54,8 +56,12 @@ int main(int argc, char** argv) {
         std::vector<std::unique_ptr<Participant>> people;
         for (unsigned i = 0; i < clients; ++i) {
             people.push_back(std::make_unique<Participant>());
-            people.back()->client = net::OrderClient(exchange);
+            people.back()->client = net::OrderClient(exchange, app::find_login(accounts, account + i));
         }
+        for (auto& p : people)
+            app::finish_login(p->client, [&](const net::ExecReport& r) {
+                if (r.kind == net::ExecKind::OrderStatus) p->resting.push_back(r.order_id);
+            });
         if (!pin_this_thread(cpu)) std::fprintf(stderr, "warning: cannot pin to cpu %d\n", cpu);
 
         std::mt19937_64 rng(seed);
@@ -83,7 +89,7 @@ int main(int argc, char** argv) {
                         else p.forget(r.order_id);
                         break;
                     case net::ExecKind::Rejected: ++total.rejects; break;
-                    case net::ExecKind::Replaced: break;
+                    default: break;  // we never replace, and are not the operator
                 }
             });
         };

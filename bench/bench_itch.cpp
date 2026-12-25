@@ -112,6 +112,7 @@ public:
         return b;
     }
     void on_system(char, std::uint64_t) {}
+    void on_trading_action(SymbolId, char, std::uint64_t) {}
     void on_directory(SymbolId, const char*) {}
     void on_add(SymbolId s, OrderId id, Side side, Qty q, Price p, std::uint64_t) {
         orders_.emplace(id, Order{s, side, p, q});
@@ -149,6 +150,7 @@ private:
 struct ParseOnly {  // decodes every field, keeps no book
     std::uint64_t sum = 0;
     void on_system(char, std::uint64_t) {}
+    void on_trading_action(SymbolId, char, std::uint64_t) {}
     void on_directory(SymbolId, const char*) {}
     void on_add(SymbolId s, OrderId id, Side d, Qty q, Price p, std::uint64_t ts) {
         sum += s + id + index_of(d) + q + static_cast<std::uint64_t>(p) + ts;

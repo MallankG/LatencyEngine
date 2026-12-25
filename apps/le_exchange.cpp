@@ -18,11 +18,19 @@ int main(int argc, char** argv) {
         cfg.interface_ip = args.str("interface", "127.0.0.1", "local IP of the multicast network card");
         cfg.symbols = app::split(args.str("symbols", "AAPL,MSFT,NVDA,AMZN", "comma separated tickers"), ',');
         cfg.max_orders = args.num("max-orders", cfg.max_orders, "resting orders over all symbols");
-        cfg.max_open_per_session =
-            args.num("max-open", cfg.max_open_per_session, "open orders per client");
+        const std::string accounts =
+            args.str("accounts", "", "file with lines 'id name secret [operator]'; empty = let everybody in");
+        cfg.max_open_per_account =
+            args.num("max-open", cfg.max_open_per_account, "open orders per account");
+        cfg.messages_per_second = args.num("rate-limit", cfg.messages_per_second,
+                                           "messages per second and client, more has to wait (0 = no limit)");
+        cfg.message_burst = args.num("rate-burst", cfg.message_burst, "messages allowed back to back");
+        cfg.session_timeout_ms =
+            args.num("timeout-ms", cfg.session_timeout_ms, "cut off a client that is silent this long");
         cfg.history_messages =
             args.num("history", cfg.history_messages, "messages kept for retransmission (power of 2)");
-        cfg.journal_path = args.str("journal", "", "write every command to this NEW file");
+        cfg.journal_path = args.str("journal", "", "write every command to this file, which must not exist yet");
+        cfg.recover = args.num("recover", 0, "1 = go on from an existing journal (creates it if missing)") != 0;
         cfg.journal_capacity =
             args.num("journal-capacity", cfg.journal_capacity, "commands the journal can hold; the last --max-orders are kept for cancels");
         cfg.drop_a_every = args.num("drop-a", 0U, "chaos test: lose every n-th packet on feed A");
@@ -31,6 +39,14 @@ int main(int argc, char** argv) {
         cfg.match_cpu = args.num("match-cpu", -1, "pin the matching thread to this core");
         const double seconds = args.num("seconds", 0.0, "stop by itself after this long (0 = never)");
         args.done();
+        if (cfg.session_timeout_ms < 100) args.fail("--timeout-ms must be at least 100");
+        if (cfg.recover && cfg.journal_path.empty()) args.fail("--recover needs --journal");
+        if (accounts.empty())
+            std::fprintf(stderr,
+                         "WARNING: no --accounts file. ANYBODY who can reach the order port can trade "
+                         "under ANY account id.\n");
+        else
+            cfg.accounts = le::load_accounts(accounts);
 
         app::stop_on_signals();
         le::Exchange ex(cfg);
@@ -39,6 +55,14 @@ int main(int argc, char** argv) {
         std::printf("exchange: orders on tcp %s:%u, feeds %s:%u and %s:%u, retransmit udp %u\n",
                     cfg.tcp.ip.c_str(), ex.tcp_port(), cfg.feed_a.ip.c_str(), cfg.feed_a.port,
                     cfg.feed_b.ip.c_str(), cfg.feed_b.port, ex.retransmit_port());
+        if (const auto& r = ex.recovery(); r.done) {
+            std::printf("recovered %llu commands: %u resting orders kept, %u cancelled (their owners "
+                        "did not ask to keep them)\n",
+                        ull(r.commands), r.kept, r.cancelled);
+            if (!r.clean)
+                std::printf("the last run did NOT stop properly; %llu damaged records were cut off\n",
+                            ull(r.lost));
+        }
         std::fflush(stdout);
         const std::uint64_t t0 = le::mono_ns();
         while (!app::stopping() &&
@@ -48,9 +72,10 @@ int main(int argc, char** argv) {
 
         const auto& s = ex.io_stats();
         std::printf("\n--- exchange ---\n");
-        std::printf("clients %llu (refused %llu, too slow %llu, protocol errors %llu)\n",
-                    ull(s.sessions), ull(s.refused_sessions), ull(s.slow_consumers),
-                    ull(s.protocol_errors));
+        std::printf("clients %llu (refused %llu, too slow %llu, silent %llu, protocol errors %llu), "
+                    "logins %llu (rejected %llu)\n",
+                    ull(s.sessions), ull(s.refused_sessions), ull(s.slow_consumers), ull(s.timeouts),
+                    ull(s.protocol_errors), ull(s.logins), ull(s.rejected_logins));
         std::printf("commands %llu, reports %llu, journaled %llu\n", ull(s.commands),
                     ull(s.reports), ull(ex.journaled()));
         std::printf("market data: %llu messages in %llu packets (dropped on purpose: A %llu, B %llu)\n",

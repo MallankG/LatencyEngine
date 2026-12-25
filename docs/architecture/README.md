@@ -27,8 +27,13 @@ flowchart LR
   IO -- "UDP feed A" --> T
   IO -- "UDP feed B" --> T
   T <-. "UDP retransmit" .-> IO
-  J -. "after the run" .-> R[le_journal_replay]
+  J -. "after the run, or --recover" .-> R[le_journal_replay]
+  IO -- "UDP feeds" --> S[le_snapshot]
+  S -. "current books, TCP" .-> T
+  A[le_admin<br/>market operator] -- "auctions, TCP" --> IO
 ```
+
+Two helpers run next to them. `le_snapshot` follows the feed and gives the current books to traders that join late. `le_admin` lets the market operator start and end an auction.
 
 Three smaller programs work on files:
 
@@ -98,8 +103,8 @@ Memory with the default settings, calculated from the sizes in the code:
 | Exchange message history, 1,048,576 messages | 64 MiB | Startup |
 | Command queue + event queue | 3 MiB + 4 MiB | Startup |
 | Ladder window, per side of each symbol | 64 KiB | First use, page by page |
-| Per client: input, output, table of order IDs | 16 KiB + 1 MiB + 512 KiB | When the client connects |
-| Journal (optional), 4,194,304 commands | 192 MiB | Startup |
+| Per client: input, output | 16 KiB + 1 MiB | Login |
+| Journal (optional), 4,194,304 commands | 256 MiB | Startup |
 | Trader order pool + ID map, 1,048,576 orders | 32 MiB + 32 MiB | Startup |
 
 ## The life of an order
@@ -108,9 +113,9 @@ A client buys 100 shares at $150.00. Somebody sells 60 at that price.
 
 | Step | Thread | What happens | Code |
 |---|---|---|---|
-| 1 | client | Writes a 24-byte `NewMsg` to TCP | `OrderClient::send_new` |
-| 2 | IO | `epoll` says that the socket is ready. `recv` copies the bytes into the session's buffer | `read_session` |
-| 3 | IO | Is there room in the command queue? Is a full message there? If yes, build a 48-byte `Command`. The IO thread adds the owner and the time | `decode` |
+| 1 | client | Writes a 32-byte `NewMsg` to TCP | `OrderClient::send_new` |
+| 2 | IO | `epoll` says that the socket is ready. `recv` copies the bytes into the session's buffer | `serve_session` |
+| 3 | IO | Is there room in the command queue? Is a full message there? If yes, build a 48-byte `Command`. The IO thread adds the owner (the account that logged in) and the time | `decode` |
 | 4 | IO | Too many open orders for this client? Refuse now. Otherwise push the command | `submit` |
 | 5 | matching | Pop the command. Append it to the journal | `match_poll` |
 | 6 | matching | Check the fields, take a pool slot, make an order ID. Emit `Accepted` | `on_new` |
@@ -123,7 +128,7 @@ A client buys 100 shares at $150.00. Somebody sells 60 at that price.
 
 Two details are worth knowing:
 
-- Every command ends with exactly one final event: `Rejected`, `Rested`, `Canceled`, `Reduced`, or a `Trade` that leaves the incoming order with 0 shares. The IO thread counts on this to know how many commands of a client are still in progress.
+- Every command ends with exactly one final event: `Rejected`, `Rested`, `Canceled`, `Reduced`, `AuctionStarted`, `Uncrossed`, or a `Trade` that leaves the incoming order with 0 shares. The IO thread counts on this to know how many commands of a client are still in progress.
 - Market data can arrive before the private report about the same trade. They travel on different paths. The trader must cope with either order.
 
 ## The life of a market data packet
@@ -132,7 +137,7 @@ Two details are worth knowing:
 |---|---|---|
 | 1 | `recv` on feed A returns a packet. The trader's clock starts here | `Trader::receive` |
 | 2 | Check the header and **all** message lengths first. A broken packet has no effect at all | `MoldReceiver::on_packet` |
-| 3 | Compare the sequence number with the one we expect: older is a duplicate, newer is a gap, equal is good | `MoldReceiver::on_packet` |
+| 3 | Compare the sequence number with the one we expect: older is a duplicate, newer is a gap (the packet is kept for later), equal is good | `MoldReceiver::on_packet` |
 | 4 | Parse each new message and update the book | `MarketBook::apply` |
 | 5 | Is there a gap? Pull the quotes and ask for the missing messages | `recover` |
 | 6 | Find the best prices **without our own orders**. Otherwise we would react to ourselves | `others_bbo` |
@@ -167,9 +172,9 @@ If the wish changes while a request is under way, the trader waits for the answe
 
 ## Start and stop
 
-- **Start:** the exchange reserves its memory, opens its sockets, queues the "start of messages" event and the stock directory, and then starts its threads. A trader that starts later sees a gap from message 1 and asks for the missing part. This works as long as the history ring still holds message 1.
+- **Start:** the exchange reserves its memory, opens its sockets, queues the "start of messages" event and the stock directory, and then starts its threads. A trader that starts later gets the current books from `le_snapshot`. Without that service it sees a gap from message 1 and asks for the missing part, which works as long as the history ring still holds message 1.
 - **Stop:** the IO thread stops reading orders. The matching thread finishes what is in the queue. The remaining events are sent. Then the exchange announces the end of the session three times, because UDP can lose packets.
-- **Restart:** the exchange always starts with empty books. The journal can prove what happened, but loading it back into a running exchange is not built. See [future work](../PRD.md#14-future-work).
+- **Restart:** with `--recover=1` the exchange runs its old journal through the engine, cuts off a damaged end, cancels the orders nobody asked to keep, publishes the rest again and goes on writing to the same file. See [026](decisions/026-warm-restart.md).
 
 ## Index of decisions
 
@@ -189,7 +194,7 @@ Each page has the same parts: problem, options, choice, why, what it costs, when
 | 010 | [Two threads, busy polling](decisions/010-two-threads-busy-polling.md) | Neither side blocks on a push |
 | 011 | [Run to completion](decisions/011-run-to-completion-trader.md) | One thread from packet to order |
 | 012 | [Static dispatch](decisions/012-static-dispatch.md) | Templates, so calls can be inlined |
-| 013 | [Market data transport](decisions/013-market-data-transport.md) | Multicast, A/B, go-back-N |
+| 013 | [Market data transport](decisions/013-market-data-transport.md) | Multicast, A/B, retransmission |
 | 014 | [Wire formats](decisions/014-wire-formats.md) | ITCH for data, own format for orders |
 | 015 | [Journal](decisions/015-mmap-journal.md) | Memory-mapped file of commands |
 | 016 | [Self-trades](decisions/016-self-trade-policy.md) | Cancel the rest of the incoming order |
@@ -197,5 +202,12 @@ Each page has the same parts: problem, options, choice, why, what it costs, when
 | 018 | [Measuring latency](decisions/018-latency-measurement.md) | CPU counter and percentiles |
 | 019 | [Prefetch](decisions/019-prefetch-lookahead.md) | Overlap cache misses in replay |
 | 020 | [Header-only](decisions/020-header-only.md) | The compiler sees everything |
-| 021 | [Kernel sockets](decisions/021-kernel-sockets.md) | Works anywhere; bypass is future work |
+| 021 | [Kernel sockets](decisions/021-kernel-sockets.md) | Works anywhere, so it is the default |
 | 022 | [Differential testing](decisions/022-differential-testing.md) | A simple engine checks the fast one |
+| 023 | [Iceberg orders](decisions/023-iceberg-orders.md) | Hidden size in a second array; next tip goes to the back |
+| 024 | [Auctions](decisions/024-auctions.md) | One price, most shares; the middle when prices are equal |
+| 025 | [Login](decisions/025-login-and-identity.md) | Orders belong to accounts, not connections |
+| 026 | [Warm restart](decisions/026-warm-restart.md) | Replay the journal, then go on |
+| 027 | [Reorder buffer](decisions/027-reorder-buffer.md) | Keep early packets, ask only for the holes |
+| 028 | [Snapshot service](decisions/028-snapshot-service.md) | A separate program, no work for the exchange |
+| 029 | [AF_XDP](decisions/029-af-xdp-receive.md) | Receive packets without a system call each |

@@ -22,6 +22,9 @@ Low-latency ideas are often taught one at a time: a queue here, a cache trick th
 | Build books from a real Nasdaq file | `le_itch_replay` |
 | Prove that a run can be repeated exactly | `le_exchange --journal=...`, then `le_journal_replay` |
 | See what happens when packets are lost | `le_exchange --drop-a=... --drop-b=...` |
+| Start again after a crash, with the same orders | `le_exchange --recover=1` |
+| Join late without reading the whole day | `le_snapshot`, then `le_trader --snapshot=...` |
+| Run an auction | `le_admin` |
 | Learn one hardware effect at a time | The programs in `labs/` and the [learning folder](../learning/README.md) |
 | Understand why something is built this way | The [decision pages](architecture/README.md#index-of-decisions) |
 

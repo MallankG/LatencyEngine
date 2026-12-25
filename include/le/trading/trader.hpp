@@ -3,15 +3,18 @@
 // ("run to completion"): receive -> book -> strategy -> risk -> send. Handing the
 // work to a second thread would cost more (~100 ns per hop) than the work itself.
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "le/book/market_book.hpp"
 #include "le/common/clock.hpp"
 #include "le/common/histogram.hpp"
 #include "le/exchange/itch_encode.hpp"
+#include "le/exchange/snapshot.hpp"
 #include "le/net/mold_udp.hpp"
 #include "le/net/order_entry.hpp"
 #include "le/net/socket.hpp"
+#include "le/net/xdp_receiver.hpp"
 #include "le/trading/risk.hpp"
 #include "le/trading/strategy.hpp"
 
@@ -21,12 +24,18 @@ struct TraderConfig {
     net::Endpoint feed_a{"239.192.0.1", 31001};
     net::Endpoint feed_b{"239.192.0.2", 31002};
     std::string interface_ip = "127.0.0.1";
+    // Not empty: receive the feeds from this card through AF_XDP (needs root).
+    std::string xdp_interface;
+    net::Credentials login{.account = 1};
     std::string symbol = "AAPL";
     std::uint32_t max_orders = 1U << 20;  // resting orders over ALL symbols on the feed
     MakerParams maker;
     RiskLimits risk;
     std::uint64_t stale_ns = 1'000'000'000;           // feed silent this long: pull quotes
     std::uint64_t retransmit_timeout_ns = 5'000'000;  // ask again after this
+    // Where to get the books when joining late. None = by retransmission.
+    std::optional<net::Endpoint> snapshot;
+    std::uint64_t snapshot_timeout_ns = 5'000'000'000;  // then retransmission after all
 };
 
 class Trader {
@@ -37,6 +46,7 @@ public:
         std::uint64_t news = 0, replaces = 0, cancels = 0;
         std::uint64_t fills = 0, shares = 0, rejects = 0;
         std::uint64_t risk[kRiskResults] = {};
+        std::uint64_t snapshot_messages = 0;  // 0 = joined without a snapshot
     };
 
     // Opens the feeds first. Messages sent before connect() are then waiting in
@@ -44,19 +54,32 @@ public:
     explicit Trader(const TraderConfig& cfg)
         : cfg_(cfg),
           stock_(pad_ticker(cfg.symbol)),
-          feed_a_(net::udp_receiver(cfg.feed_a, cfg.interface_ip)),
-          feed_b_(net::udp_receiver(cfg.feed_b, cfg.interface_ip)),
           book_(cfg.max_orders),
           risk_(cfg.risk, 1e9 / ns_per_tick()),
           stale_ticks_(to_ticks(cfg.stale_ns)),
-          retransmit_ticks_(to_ticks(cfg.retransmit_timeout_ns)) {}
+          retransmit_ticks_(to_ticks(cfg.retransmit_timeout_ns)),
+          joining_(cfg.snapshot.has_value()) {
+        if (cfg.xdp_interface.empty()) {
+            feed_a_ = net::udp_receiver(cfg.feed_a, cfg.interface_ip);
+            feed_b_ = net::udp_receiver(cfg.feed_b, cfg.interface_ip);
+        } else {  // one receiver for both feeds: a card has room for one filter
+            xdp_ = std::make_unique<net::XdpReceiver>(net::XdpConfig{.interface = cfg.xdp_interface},
+                                                      std::vector{cfg.feed_a, cfg.feed_b});
+        }
+        if (joining_) rx_.hold();  // collect the live feed until the snapshot is here
+    }
 
     void connect(const net::Endpoint& orders, const net::Endpoint& retransmit) {
-        orders_ = net::OrderClient(orders);
+        orders_ = net::OrderClient(orders, cfg_.login);
         retransmit_ = net::udp_sender(retransmit);
         net::hint_option(retransmit_, SOL_SOCKET, SO_RCVBUF, 8 << 20);
         net::hint_option(retransmit_, SOL_SOCKET, SO_RCVBUFFORCE, 8 << 20);
         was_connected_ = true;
+        if (!joining_) return;
+        join_until_ = mono_ns() + cfg_.snapshot_timeout_ns;
+        try {
+            snapshot_.emplace(*cfg_.snapshot, cfg_.max_orders);
+        } catch (const std::system_error&) {}  // no such service: join() falls back
     }
 
     // One turn of the hot loop. Returns true if there was anything to do.
@@ -64,11 +87,16 @@ public:
         // Empty the feed before reading replies. A reply handled ahead of older
         // feed packets would show our orders at places the book does not know yet.
         bool busy = false;
-        for (int i = 0; i < 64; ++i) {  // bounded, so that a busy feed can not block the rest
+        if (LE_UNLIKELY(xdp_ != nullptr)) {
+            busy = xdp_->poll([this](const std::uint8_t* p, std::size_t n) {
+                on_packet(p, n, ticks());
+            }) != 0;
+        } else for (int i = 0; i < 64; ++i) {  // bounded: a busy feed must not block the rest
             const bool a = receive(feed_a_), b = receive(feed_b_);
             if (!a && !b) break;
             busy = true;
         }
+        if (LE_UNLIKELY(joining_)) join();
         if (LE_UNLIKELY(rx_.in_gap())) recover();
         busy |= orders_.poll([this](const net::ExecReport& r) { on_report(r); });
         if (LE_UNLIKELY(was_connected_ && !orders_.connected())) on_disconnect();
@@ -91,9 +119,12 @@ public:
     }
 
     bool connected() const noexcept { return orders_.connected(); }
+    const net::OrderClient& orders() const noexcept { return orders_; }
     bool session_over() const noexcept { return session_over_; }
     // Why the trader gave up on its book, or nullptr if it did not.
     const char* halt_reason() const noexcept { return halt_reason_; }
+    const net::XdpReceiver* xdp() const noexcept { return xdp_.get(); }  // null = normal sockets
+    // Only for normal sockets.
     std::uint16_t feed_a_port() const { return net::local_port(feed_a_); }
     std::uint16_t feed_b_port() const { return net::local_port(feed_b_); }
     const MarketBook& book() const noexcept { return book_; }
@@ -109,6 +140,7 @@ public:
     }
     const Histogram& packet_to_decision() const noexcept { return to_decision_; }
     const Histogram& packet_to_sent() const noexcept { return to_sent_; }
+    const Histogram& gap_time() const noexcept { return gap_time_; }  // how long each gap lasted
 
 private:
     // At most ONE request per quote is under way at any time. While we wait we
@@ -145,10 +177,7 @@ private:
         ++stats_.packets;
         const bool was_gap = rx_.in_gap();
         const net::MoldStatus st = rx_.on_packet(p, n, [this](const std::uint8_t* m, std::size_t len) {
-            // Our stock's number is announced once, in the directory.
-            if (LE_UNLIKELY(len == 39 && m[0] == 'R' && std::memcmp(m + 11, stock_.data(), 8) == 0))
-                locate_ = itch::load_be<std::uint16_t>(m + 1);
-            if (LE_UNLIKELY(book_.apply(m, len) != itch::ParseResult::Ok)) ++stats_.bad_messages;
+            on_message(m, len);
         });
         if (LE_UNLIKELY(st == net::MoldStatus::Malformed || st == net::MoldStatus::WrongSession)) {
             ++stats_.bad_packets;
@@ -158,12 +187,47 @@ private:
         check_book();
         if (st == net::MoldStatus::Duplicate) ++stats_.duplicates;
         if (LE_UNLIKELY(st == net::MoldStatus::EndOfSession)) session_over_ = true;
-        if (LE_UNLIKELY(!was_gap && rx_.in_gap())) ++stats_.gaps;
+        if (LE_UNLIKELY(was_gap != rx_.in_gap())) {
+            if (was_gap) {
+                gap_time_.record(ticks() - gap_since_);
+            } else {
+                ++stats_.gaps;
+                gap_since_ = received;
+            }
+        }
         // During a gap the book is missing something, so its prices may be wrong.
         const bool ok = !rx_.in_gap() && !session_over_;
         if (st == net::MoldStatus::Duplicate && ok == quoting_allowed_) return;
         quoting_allowed_ = ok;
         requote(received);
+    }
+
+    LE_INLINE void on_message(const std::uint8_t* m, std::size_t len) {
+        // Our stock's number is announced once, in the directory.
+        if (LE_UNLIKELY(len == 39 && m[0] == 'R' && std::memcmp(m + 11, stock_.data(), 8) == 0))
+            locate_ = itch::load_be<std::uint16_t>(m + 1);
+        if (LE_UNLIKELY(book_.apply(m, len) != itch::ParseResult::Ok)) ++stats_.bad_messages;
+    }
+
+    // Late start: load the snapshot, then go on with the live messages that were
+    // collected meanwhile. If there is no usable snapshot, start at number 1 and
+    // let the retransmission server fill in the past.
+    LE_COLD void join() {
+        if (!was_connected_) return;  // connect() was not called yet
+        const auto st = snapshot_ ? snapshot_->poll() : SnapshotClient::Status::Failed;
+        const bool failed = st == SnapshotClient::Status::Failed || mono_ns() > join_until_;
+        if (!failed && (st == SnapshotClient::Status::Working || !rx_.have_session())) return;
+        const auto deliver = [this](const std::uint8_t* m, std::size_t len) { on_message(m, len); };
+        joining_ = false;
+        // Another session name: the service still shows an earlier run of the exchange.
+        if (failed || snapshot_->info().session != rx_.session()) {
+            rx_.join(1, deliver);
+        } else {
+            stats_.snapshot_messages = snapshot_->info().messages;
+            snapshot_->for_each(deliver);
+            rx_.join(snapshot_->info().next, deliver);
+        }
+        snapshot_.reset();
     }
 
     // The stream has no holes, so a book error means our picture is wrong for good
@@ -181,7 +245,7 @@ private:
     LE_COLD void recover() {
         if (!retransmit_) return;
         std::uint8_t request[net::kMoldHeader];
-        if (rx_.make_request(request, ticks(), retransmit_ticks_)) {
+        while (rx_.make_request(request, ticks(), retransmit_ticks_)) {
             ++stats_.retransmit_requests;
             net::udp_send(retransmit_, request, sizeof request);
         }
@@ -221,7 +285,9 @@ private:
     // `received` = arrival time of the packet that caused this, 0 = not a packet.
     LE_NOINLINE void requote(std::uint64_t received) {
         want_ = Quotes{};
-        if (LE_LIKELY(quoting_allowed_ && !risk_.killed())) {
+        // During an auction the book may be crossed and nothing trades until the
+        // end, so its prices say little. Stay out.
+        if (LE_LIKELY(quoting_allowed_ && !risk_.killed() && book_.trading(locate_))) {
             const Bbo b = others_bbo();
             if (b.two_sided() && b.bid < b.ask) {
                 const Price mid = b.bid + (b.ask - b.bid) / 2;
@@ -247,7 +313,7 @@ private:
     void reconcile(Slot& s, const Slot& other, Price price, Qty qty,
                              std::uint64_t received) {
         if (s.state != State::Idle && s.state != State::Live) return;  // wait for the answer
-        if (LE_UNLIKELY(!orders_.connected())) return;
+        if (LE_UNLIKELY(!orders_.ready())) return;
         if (s.state == State::Idle) {
             if (qty == 0 || meets(s.side, price, other)) return;
             if (!approved(s, qty, price)) return;
@@ -303,6 +369,10 @@ private:
     }
     LE_INLINE void record(std::uint64_t received, std::uint64_t decided) noexcept {
         if (received == 0) return;
+        // Only the first order after a packet. A second one waited for the first
+        // send, so its time would say nothing about how fast we decide.
+        if (received == timed_packet_) return;
+        timed_packet_ = received;
         to_decision_.record(decided - received);
         to_sent_.record(ticks() - received);
     }
@@ -312,6 +382,10 @@ private:
     // Replies arrive in the order the engine produced them. The interesting case
     // is a fill that happens while our replace or cancel is on its way: we then
     // get the Fill first, and the Rejected ("unknown order") after it.
+    //
+    // A report about an order that is in neither slot: one that an earlier run
+    // of this trader left in the book. It is cancelled at login, but may trade
+    // before that, so it counts for position and risk.
     void on_report(const net::ExecReport& r) {
         Slot& s = r.side == Side::Buy ? bid_ : ask_;
         switch (r.kind) {
@@ -343,18 +417,30 @@ private:
                 s.leaves = r.leaves;
                 break;
             case net::ExecKind::Canceled:
+                risk_.release(r.side, r.last_qty);
                 if (r.order_id != s.id) return;
-                risk_.release(s.side, r.last_qty);
                 s.leaves = 0;
                 s.state = State::Idle;
                 break;
+            case net::ExecKind::OrderStatus:
+                risk_.adopt(r.side, r.leaves);
+                risk_.on_cancel_sent(ticks());
+                orders_.send_cancel(0, r.order_id);
+                return;
+            case net::ExecKind::EndOfStatus: break;  // now we may quote
             case net::ExecKind::Rejected: return on_reject(r);
+            case net::ExecKind::AuctionStarted:
+            case net::ExecKind::Uncrossed: return;  // only the operator gets these
         }
         requote(0);
     }
     // A rejected cancel or replace does not tell us the side, so match by token.
     void on_reject(const net::ExecReport& r) {
-        Slot* s = r.token == bid_.token ? &bid_ : r.token == ask_.token ? &ask_ : nullptr;
+        // Token 0: a cancel of an old order, which had just filled.
+        Slot* s = r.token == 0            ? nullptr
+                  : r.token == bid_.token ? &bid_
+                  : r.token == ask_.token ? &ask_
+                                          : nullptr;
         if (s == nullptr || s->state == State::Idle || s->state == State::Live) return;
         ++stats_.rejects;
         if (s->state == State::PendingNew || s->state == State::PendingReplace)
@@ -379,6 +465,7 @@ private:
     TraderConfig cfg_;
     Stock8 stock_;
     net::Fd feed_a_, feed_b_, retransmit_;
+    std::unique_ptr<net::XdpReceiver> xdp_;  // if set, feed_a_ and feed_b_ are not open
     net::MoldReceiver rx_;
     MarketBook book_;
     SymbolId locate_ = 0;  // 0 until the directory message arrives
@@ -394,8 +481,13 @@ private:
     RiskGate risk_;
     std::int64_t cash_ = 0;
     std::uint64_t stale_ticks_, retransmit_ticks_;
+    bool joining_;  // waiting for a snapshot
+    std::uint64_t join_until_ = 0;
+    std::optional<SnapshotClient> snapshot_;
     Stats stats_;
-    Histogram to_decision_, to_sent_;
+    std::uint64_t gap_since_ = 0;
+    std::uint64_t timed_packet_ = 0;  // arrival time of the last packet we measured
+    Histogram to_decision_, to_sent_, gap_time_;
 };
 
 }  // namespace le

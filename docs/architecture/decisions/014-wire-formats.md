@@ -21,12 +21,16 @@ Programs must agree on the exact bytes they send. A multi-byte number can be sto
 
 | Message | Direction | Type byte | Size |
 |---|---|---|---|
-| New | client to exchange | `N` | 24 |
+| Login | client to exchange | `L` | 40 |
+| Login accepted / rejected | exchange to client | `A` / `J` | 16 |
+| Heartbeat | both | `H` | 8 |
+| New | client to exchange | `N` | 32 |
 | Cancel | client to exchange | `X` | 24 |
 | Replace | client to exchange | `R` | 32 |
+| Start auction / uncross | operator to exchange | `B` / `U` | 24 |
 | Exec report | exchange to client | `E` | 48 |
 
-There is no "owner" field. The exchange fills it in from the connection, so a client cannot claim to be somebody else.
+There is no "owner" field. The exchange fills it in from the login, so a client cannot claim to be somebody else.
 
 Both read numbers with `memcpy`, never by casting the pointer. A cast like `*(uint32_t*)p` is undefined behaviour in C++: the address may not be aligned, and the compiler is allowed to assume such reads do not happen. The compiler turns a small `memcpy` into one load instruction.
 

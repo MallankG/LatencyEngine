@@ -45,7 +45,9 @@ Command read_command(Reader& in, const std::vector<OrderId>& ids) {
     const std::uint8_t op = in.u8(), who = in.u8();
     c.type = op % 16 < 9 ? CmdType::New : op % 16 < 12 ? CmdType::Cancel : CmdType::Replace;
     if (op == 255) c.type = static_cast<CmdType>(in.u8());
-    c.owner = who % 4;
+    c.owner = who % 4;  // 0 is the market operator
+    if (op % 16 == 15 && c.owner == kOperator)
+        c.type = op & 16 ? CmdType::StartAuction : CmdType::Uncross;
     c.side = who & 4 ? Side::Sell : Side::Buy;
     c.symbol = who >> 3 & 1;
     if (who == 255) c.symbol = kSymbols, c.side = static_cast<Side>(in.u8());
@@ -62,6 +64,7 @@ Command read_command(Reader& in, const std::vector<OrderId>& ids) {
         c.price = read_price(in);
         const std::uint8_t q = in.u8();
         c.qty = q < 250 ? q : in.u32();
+        if (c.type == CmdType::New && op & 128) c.display = in.u8();
     }
     return c;
 }
@@ -100,13 +103,14 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                 require(e.order_id == c.order_id);
                 e.order_id = sc.order_id;
             } else {
-                if (e.type == EventType::Accepted || e.type == EventType::Replaced) {
+                if (e.type == EventType::Accepted || e.type == EventType::Replaced ||
+                    e.type == EventType::Replenished) {
                     const bool acc = e.type == EventType::Accepted;
                     const OrderId id = acc ? e.order_id : e.other_id;
                     require(to_slow.emplace(id, acc ? se[i].order_id : se[i].other_id).second);
                     ids.push_back(id);
                 }
-                e.order_id = to_slow.at(e.order_id);
+                if (e.order_id) e.order_id = to_slow.at(e.order_id);
                 if (e.other_id) e.other_id = to_slow.at(e.other_id);
             }
             require(std::memcmp(&e, &se[i], sizeof e) == 0);
@@ -115,7 +119,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         for (SymbolId s = 0; s < kSymbols; ++s) {
             const Bbo b = fast.book(s).bbo();
             require(b == slow.bbo(s));
-            require(!b.two_sided() || b.bid < b.ask);  // never crossed
+            require(fast.in_auction(s) == slow.in_auction(s));
+            require(fast.in_auction(s) || !b.two_sided() || b.bid < b.ask);  // not crossed
         }
         if (step % 16 == 0 || in.left == 0)
             for (SymbolId s = 0; s < kSymbols; ++s)

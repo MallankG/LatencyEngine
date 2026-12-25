@@ -28,6 +28,11 @@ struct Checker {
         itch::encode_system(out, code, ts);
         same(5, 12);
     }
+    void on_trading_action(SymbolId s, char state, std::uint64_t ts) {
+        itch::encode_trading_action(out, s, reinterpret_cast<const char*>(in + 11), state, ts);
+        same(1, 3);
+        same(5, 20);
+    }
     void on_directory(SymbolId s, const char* stock8) {
         itch::encode_directory(out, s, stock8, 0);
         same(0, 3);

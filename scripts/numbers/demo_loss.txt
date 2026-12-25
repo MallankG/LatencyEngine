@@ -1,0 +1,40 @@
+exchange + market maker + random traders: 20000 orders/s for 5 s
+
+--- load generator ---
+sent 100000 in 5.00 s (20000/s): 50664 adds, 12873 immediate-or-cancel, 36463 cancels
+fills 32674, rejects 0 (mostly cancels of orders that just filled)
+
+latency (ns)                          samples       p50       p90       p99     p99.9         max
+order sent -> reply received           100000     16701     37059    565640   1778841     5238211
+order sent later than planned          100000       342       678    388146   1661812     2900471
+trader: quoting AAPL
+
+--- trader (stopped) ---
+quotes: all cancelled
+feed: 242176 packets (95051 duplicates), 12701 gaps, 12746 retransmit requests
+orders: 25377 new, 674 replace, 25370 cancel, 7 rejected
+risk refused 23140: rate limit
+fills: 10 (1000 shares), position 0, profit $2.00 (simulated, at mid)
+
+latency (ns)                          samples       p50       p90       p99     p99.9         max
+packet received -> decision             19529       121       510      1523      8411       33545
+packet received -> order sent           19529      4236      6735     17432     41204       95756
+messages missing -> repaired            12701     19748     33158     66804    196999     1331899
+exchange: orders on tcp 127.0.0.1:31000, feeds 239.192.0.1:31001 and 239.192.0.2:31002, retransmit udp 31003
+
+--- exchange ---
+clients 5 (refused 0, too slow 0, silent 0, protocol errors 0), logins 5 (rejected 0)
+commands 151421, reports 189639, journaled 151421
+market data: 153376 messages in 127462 packets (dropped on purpose: A 12746, B 12746)
+retransmit: 12746 requests, 13953 messages
+resting orders 1983, state hash 8f793040243c64b4
+
+latency (ns)                          samples       p50       p90       p99     p99.9         max
+command -> all events queued           151421       249       459      3215     18407      420934
+
+--- journal replay (hash must equal the exchange's state hash) ---
+151421 commands, 4 symbols, room for 1048576 orders, closed properly
+run 1: hash 8f793040243c64b4, 247821 events, 1983 resting, 34.13 M commands/s
+run 2: hash 8f793040243c64b4, 247821 events, 1983 resting, 37.22 M commands/s
+both runs agree
+replay matches the live exchange

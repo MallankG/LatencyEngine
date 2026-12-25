@@ -17,7 +17,7 @@ struct OrderNode {
     OwnerId owner;
     SymbolId symbol;
     Side side;
-    std::uint8_t reserved;
+    bool iceberg;  // true: MatchingEngine keeps a hidden size for this slot
 };
 static_assert(sizeof(OrderNode) == 32);
 
