@@ -103,7 +103,7 @@ TEST(Mold, PartialOverlapDeliversOnlyTheNewPart) {
     r.expect_messages(9);
 }
 
-TEST(Mold, GapDropsUntilTheMissingPartArrives) {
+TEST(Mold, LaterMessagesWaitUntilTheMissingPartArrives) {
     Receiver r;
     const auto p = make_packets(1, 40, 10);
     EXPECT_EQ(r.feed(p[0]), MoldStatus::Delivered);
@@ -111,9 +111,9 @@ TEST(Mold, GapDropsUntilTheMissingPartArrives) {
     EXPECT_TRUE(r.rx.in_gap());
     r.expect_messages(10);
     EXPECT_EQ(r.feed(p[1]), MoldStatus::Delivered);
-    EXPECT_TRUE(r.rx.in_gap());  // p[2] was thrown away, so 21..30 are still missing
-    EXPECT_EQ(r.feed(p[2]), MoldStatus::Delivered);
-    EXPECT_FALSE(r.rx.in_gap());
+    EXPECT_FALSE(r.rx.in_gap());  // p[2] was waiting
+    r.expect_messages(30);
+    EXPECT_EQ(r.feed(p[2]), MoldStatus::Duplicate);
     EXPECT_EQ(r.feed(p[3]), MoldStatus::Delivered);
     r.expect_messages(40);
 }
@@ -256,6 +256,7 @@ TEST(Mold, HistoryKeepsTheNewestMessages) {
 
 TEST(OrderEntry, EveryFieldSurvivesAndOneByteAtATimeWorks) {
     NewMsg n;
+    n.display = 100;
     n.token = 0x1122334455667788;
     n.symbol = 513;
     n.side = Side::Sell;
@@ -294,6 +295,7 @@ TEST(OrderEntry, EveryFieldSurvivesAndOneByteAtATimeWorks) {
     EXPECT_EQ(got[0].ord, OrdType::Fok);
     EXPECT_EQ(got[0].qty, 700U);
     EXPECT_EQ(got[0].price, 1'234'500);
+    EXPECT_EQ(got[0].display, 100U);
     EXPECT_EQ(got[0].owner, 0U);  // only the gateway may fill this in
     EXPECT_EQ(got[1].type, CmdType::Cancel);
     EXPECT_EQ(got[1].token, 5U);
@@ -310,8 +312,11 @@ TEST(OrderEntry, OnlyTheExactTypeAndLengthIsAccepted) {
             ByteBuffer in(256);
             const std::uint8_t head[2] = {static_cast<std::uint8_t>(type), static_cast<std::uint8_t>(len)};
             in.append(head, 2);
-            const bool good = (type == 'N' && len == 24) || (type == 'X' && len == 24) ||
-                              (type == 'R' && len == 32) || (type == 'E' && len == 48);
+            const bool good = (type == 'L' && len == 40) || (type == 'N' && len == 32) ||
+                              (type == 'X' && len == 24) || (type == 'R' && len == 32) ||
+                              (type == 'B' && len == 24) || (type == 'U' && len == 24) ||
+                              (type == 'A' && len == 16) || (type == 'J' && len == 16) ||
+                              (type == 'H' && len == 8) || (type == 'E' && len == 48);
             ASSERT_EQ(next_frame(in), good ? Frame::NeedMore : Frame::Garbage) << type << " " << len;
         }
 }

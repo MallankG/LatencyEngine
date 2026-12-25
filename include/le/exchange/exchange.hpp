@@ -16,6 +16,7 @@
 
 #include <atomic>
 #include <cstdio>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -25,9 +26,12 @@
 #include "le/common/clock.hpp"
 #include "le/common/histogram.hpp"
 #include "le/common/thread.hpp"
+#include "le/common/token_bucket.hpp"
 #include "le/concurrent/spsc_queue.hpp"
+#include "le/exchange/accounts.hpp"
 #include "le/exchange/itch_encode.hpp"
 #include "le/exchange/journal.hpp"
+#include "le/exchange/open_orders.hpp"
 #include "le/match/matching_engine.hpp"
 #include "le/memory/id_map.hpp"
 #include "le/net/mold_udp.hpp"
@@ -43,13 +47,20 @@ struct ExchangeConfig {
     net::Endpoint retransmit{"127.0.0.1", 0};  // UDP, answers gap requests
     std::string interface_ip = "127.0.0.1";    // network card for multicast
     std::vector<std::string> symbols{"AAPL", "MSFT", "NVDA", "AMZN"};
+    // Empty = open house: any account id except 0 gets in with any secret. Only
+    // for tests and demos on one machine.
+    std::vector<AccountConfig> accounts;
     std::uint32_t max_orders = 1U << 20;
-    std::uint32_t max_open_per_session = 16'384;
+    std::uint32_t max_open_per_account = 16'384;
+    double messages_per_second = 200'000;  // per connection; 0 = no limit
+    std::uint32_t message_burst = 20'000;  // may come back to back
+    std::uint32_t session_timeout_ms = 5'000;  // a client silent for this long is cut off
     std::size_t session_output_bytes = 1 << 20;  // slower clients than this get cut off
     std::size_t history_messages = 1 << 20;      // power of two, 64 bytes each
     std::string journal_path;                    // empty = no journal
-    // Commands, 48 bytes each. The last max_orders of them are kept for cancels.
+    // Commands, 64 bytes each. The last max_orders of them are kept for cancels.
     std::uint64_t journal_capacity = 1U << 22;
+    bool recover = false;  // go on from an existing journal instead of refusing it
     std::uint64_t heartbeat_ns = 100'000'000;
     std::uint32_t drop_a_every = 0;  // chaos: do not send every n-th packet on feed A
     std::uint32_t drop_b_every = 0;
@@ -68,6 +79,14 @@ public:
         std::uint64_t retransmit_requests = 0, retransmitted = 0;
         std::uint64_t sessions = 0, refused_sessions = 0;
         std::uint64_t slow_consumers = 0, protocol_errors = 0;
+        std::uint64_t logins = 0, rejected_logins = 0, timeouts = 0;
+    };
+    struct Recovery {  // what happened at startup
+        bool done = false;        // false = started with empty books
+        bool clean = true;        // the last run closed the journal properly
+        std::uint64_t commands = 0;
+        std::uint64_t lost = 0;   // damaged records that were cut off
+        std::uint32_t kept = 0, cancelled = 0;  // resting orders
     };
 
     explicit Exchange(const ExchangeConfig& cfg)
@@ -83,26 +102,25 @@ public:
           feed_b_(net::udp_sender(cfg.feed_b, cfg.interface_ip)),
           retransmit_(net::udp_receiver(cfg.retransmit)),
           listener_(net::tcp_listen(cfg.tcp)),
-          epoll_(epoll_create1(EPOLL_CLOEXEC)) {
+          epoll_(epoll_create1(EPOLL_CLOEXEC)),
+          open_(cfg.max_orders) {
         if (!epoll_) net::throw_errno("epoll_create1");
         if (!cfg.journal_path.empty() && cfg.journal_capacity <= cfg.max_orders)
             throw std::invalid_argument("journal capacity must be larger than max orders");
-        if (!cfg.journal_path.empty())
-            journal_.emplace(cfg.journal_path, cfg.symbols.size(), cfg.max_orders,
-                             cfg.journal_capacity);
+        check_accounts(cfg.accounts);
+        accounts_.reserve(kMaxAccounts);  // never grows, so pointers to accounts stay valid
+        for (const AccountConfig& a : cfg_.accounts)
+            if (add_account(a.id, &a) == nullptr) throw std::invalid_argument("too many accounts");
+        in_auction_.resize(cfg.symbols.size());
         backlog_.reserve(4096);
+        if (!cfg.journal_path.empty()) open_journal();
         watch(listener_, kListenerKey);
         watch(retransmit_, kRetransmitKey);
-        heartbeat_ticks_ =
-            static_cast<std::uint64_t>(static_cast<double>(cfg.heartbeat_ns) / ns_per_tick());
-
-        // First messages of the day. Anyone who joins later asks for them again.
-        std::uint8_t m[itch::kMaxMessage];
-        const std::uint64_t ts = ns_since_midnight();
-        publish(m, itch::encode_system(m, 'O', ts));
-        for (std::size_t s = 0; s < names_.size(); ++s)
-            publish(m, itch::encode_directory(m, locate_of(static_cast<SymbolId>(s)),
-                                              names_[s].data(), ts));
+        const auto to_ticks = [](double ns) { return static_cast<std::uint64_t>(ns / ns_per_tick()); };
+        heartbeat_ticks_ = to_ticks(static_cast<double>(cfg.heartbeat_ns));
+        beat_ticks_ = to_ticks(cfg.session_timeout_ms * 1e6 / net::kMissedBeats);
+        last_beat_ = ticks();
+        publish_opening();
     }
     ~Exchange() { stop(); }
     Exchange(const Exchange&) = delete;
@@ -175,10 +193,12 @@ public:
             const std::uint32_t slot = (first_session_ + i) % kMaxSessions;
             Session& s = sessions_[slot];
             // size() != 0: bytes left over from an earlier turn.
-            if (s.state == State::Open && (readable[slot] || s.in.size() != 0))
+            if (s.state != State::Free &&
+                (readable[slot] || s.in.size() != 0 || s.state == State::Waiting))
                 busy |= serve_session(s, readable[slot]);
-            if (s.state == State::Closing) busy |= finish_closing(s);
         }
+        if (LE_UNLIKELY(!closing_.empty())) busy |= cancel_for_closing();
+        if (LE_UNLIKELY(ticks() - last_beat_ > beat_ticks_)) beat();
         flush_sessions();
         if (feed_flushed_ && ticks() - last_packet_ >= heartbeat_ticks_)
             packetizer_.control(0, [this](const std::uint8_t* p, std::size_t len) {
@@ -200,9 +220,12 @@ public:
         // leave the world having seen a trade that the journal does not know.
         bool record_late = false;
         if (journal_) {
+            const bool note = c.type == kNoteKeepOrders;  // for the journal only
             if (LE_LIKELY(journal_->remaining() > cfg_.max_orders)) (void)journal_->append(c);
             else if (c.type == CmdType::Cancel) record_late = true;
+            else if (note) return true;  // no room. The old note stays valid
             else return refuse_unjournaled(c);
+            if (LE_UNLIKELY(note)) return true;
         }
         engine_.process(c, [&](const Event& e) {
             // Out of room, living on the reserve: record only cancels that work.
@@ -222,8 +245,10 @@ public:
     std::uint64_t next_sequence() const noexcept { return history_.next(); }
     std::uint64_t journaled() const noexcept { return journal_ ? journal_->count() : 0; }
     bool journal_full() const noexcept { return journal_full_; }
+    const Recovery& recovery() const noexcept { return recovery_; }
+    // Connections, plus accounts whose orders are still being cancelled.
     std::uint32_t busy_sessions() const noexcept {
-        std::uint32_t n = 0;
+        auto n = static_cast<std::uint32_t>(closing_.size());
         for (const Session& s : sessions_) n += s.state != State::Free;
         return n;
     }
@@ -233,19 +258,37 @@ private:
     static constexpr std::uint32_t kCommandsPerTurn = 256;   // per session and io_poll
     static constexpr std::size_t kEventsPerPoll = 1024;  // then give input a turn
 
-    // Closing: the client is gone but its orders are still being cancelled.
-    // The slot is reused only after the last of its events has come back.
-    enum class State : std::uint8_t { Free, Open, Closing };
-    struct Session {
+    static constexpr std::size_t kMaxAccounts = 4096;
+    // More than could be lost in the seconds the kernel may sit on written pages.
+    static constexpr std::uint32_t kIdJump = 1U << 24;
+
+    // Login: connected, has not said who it is.
+    // Waiting: the login is good, but commands of the account's previous
+    //          connection are still under way. Takes microseconds.
+    enum class State : std::uint8_t { Free, Login, Waiting, Open };
+    struct Account;
+    struct Session {  // one TCP connection
         State state = State::Free;
-        std::uint32_t generation = 0;
-        OwnerId owner = 0;
+        bool keep_orders = false;           // as asked for in the login
+        bool heard = false, sent = false;   // since the last beat
+        std::uint32_t missed_beats = 0;
+        Account* account = nullptr;
         net::Fd fd;
         net::ByteBuffer in{1 << 14};
         net::ByteBuffer out{0};
-        std::optional<IdMap> resting;       // ids of this client's orders in the book
-        std::uint64_t in_flight = 0;        // commands sent to the engine, not finished yet
-        std::vector<OrderId> to_cancel;     // Closing: cancels still to be queued
+        TokenBucket rate;
+    };
+    // Outlives the connection. Its orders belong to it across reconnects and restarts.
+    struct Account {
+        OwnerId id = 0;
+        OwnerId owner = 0;                      // what the engine sees; kOperator for the operator
+        const std::string* secret = nullptr;    // null = cannot log in (unless open house)
+        bool keep_orders = false;               // do not cancel when the connection ends
+        bool closing = false;                   // its orders are being cancelled
+        Session* session = nullptr;             // at most one
+        OpenOrders::List open;
+        std::uint64_t in_flight = 0;            // commands sent to the engine, not finished yet
+        std::vector<OrderId> to_cancel;         // closing: cancels still to be queued
     };
 
     static std::vector<Stock8> padded_names(const std::vector<std::string>& symbols) {
@@ -267,6 +310,111 @@ private:
         e.events = EPOLLIN;
         e.data.u32 = key;
         if (epoll_ctl(epoll_.get(), EPOLL_CTL_ADD, fd.get(), &e) != 0) net::throw_errno("epoll_ctl");
+    }
+
+    // ---------------- startup: go on where the last run stopped ----------------
+
+    std::uint64_t symbols_tag() const {
+        std::uint64_t h = 0xcbf29ce484222325ULL;
+        for (const Stock8& name : names_)
+            for (const char c : name) h = (h ^ static_cast<unsigned char>(c)) * 0x100000001b3ULL;
+        return h;
+    }
+    void open_journal() {
+        if (!cfg_.recover || !std::filesystem::exists(cfg_.journal_path)) {
+            journal_.emplace(cfg_.journal_path, names_.size(), cfg_.max_orders,
+                             cfg_.journal_capacity, symbols_tag());
+            return;
+        }
+        {
+            const JournalReader old(cfg_.journal_path, JournalTail::Cut);
+            if (old.n_symbols() != names_.size() || old.max_orders() != cfg_.max_orders ||
+                old.symbols_tag() != symbols_tag())
+                throw std::invalid_argument("journal " + cfg_.journal_path +
+                                            " was written with other symbols or max orders");
+            recovery_ = {true, old.clean(), old.records().size(), old.lost(), 0, 0};
+            if (recovery_.commands + cfg_.max_orders >= cfg_.journal_capacity)
+                throw std::invalid_argument("journal " + cfg_.journal_path +
+                                            " is nearly full, raise the journal capacity");
+            for (const JournalRecord& r : old.records()) replay(r.command);
+            journal_.emplace(old, cfg_.journal_capacity);
+        }
+        // A power failure can lose commands whose order ids clients have already
+        // seen. Jump ahead, so that no id is ever given out a second time.
+        if (!recovery_.clean) {
+            Command c;
+            c.type = kNoteSkipIds;
+            c.qty = kIdJump;
+            redo(c);
+        }
+        // Everybody is disconnected now, so do what a disconnect does. Accounts
+        // that were removed from the accounts file cannot come back for theirs.
+        std::vector<Command> cancels;
+        for (const Account& a : accounts_) {
+            const bool may_return = a.secret != nullptr || cfg_.accounts.empty();
+            if (a.keep_orders && may_return) continue;
+            open_.for_each(a.open, [&](const OpenOrder& o) {
+                Command c;
+                c.type = CmdType::Cancel;
+                c.order_id = o.id;
+                c.owner = o.owner;
+                c.ts = ns_since_midnight();
+                cancels.push_back(c);
+            });
+        }
+        for (const Command& c : cancels) redo(c);
+        recovery_.cancelled = static_cast<std::uint32_t>(cancels.size());
+        recovery_.kept = engine_.pool().live();
+    }
+    void redo(const Command& c) {  // like match_poll(), but nobody is listening yet
+        (void)journal_->append(c);
+        replay(c);
+    }
+    void replay(const Command& c) {
+        Account* a = account_of(c.owner);
+        if (a == nullptr && c.owner != kOperator) a = add_account(c.owner, nullptr);
+        if (a == nullptr && c.owner != kOperator) throw std::runtime_error("journal: too many accounts");
+        if (c.type == kNoteKeepOrders) {
+            if (a != nullptr) a->keep_orders = c.qty != 0;
+        } else if (c.type != kNoteSkipIds && a != nullptr) {
+            ++a->in_flight;
+        }
+        // The same bookkeeping as in live trading, only without sending anything.
+        replay_command(engine_, c, [this](const Event& e) { on_private_event(e); });
+    }
+
+    // First messages of the session. Anyone who joins later asks for them again.
+    void publish_opening() {
+        if (names_.size() + engine_.pool().live() + 1 > cfg_.history_messages)
+            throw std::invalid_argument("history must have room for all recovered orders");
+        std::uint8_t m[itch::kMaxMessage];
+        const std::uint64_t ts = ns_since_midnight();
+        publish(m, itch::encode_system(m, 'O', ts));
+        for (std::size_t s = 0; s < names_.size(); ++s)
+            publish(m, itch::encode_directory(m, locate_of(static_cast<SymbolId>(s)),
+                                              names_[s].data(), ts));
+        // Recovered orders look to the outside like new ones, best queue place first.
+        Event e;
+        e.ts = ts;
+        for (std::size_t s = 0; s < names_.size(); ++s) {
+            e.symbol = static_cast<SymbolId>(s);
+            if (in_auction_[s]) {
+                e.type = EventType::AuctionStarted;
+                if (const auto len = encode_event(m, e, names_, match_no_)) publish(m, len);
+            }
+            e.type = EventType::Rested;
+            for (const Side side : {Side::Buy, Side::Sell})
+                engine_.book(e.symbol).side(side).for_each([&](std::int32_t key, const Level& l) {
+                    for (OrderIdx i = l.head; i != kNil; i = engine_.pool()[i].next) {
+                        e.order_id = engine_.pool()[i].id;
+                        e.qty = engine_.pool()[i].qty;  // the visible part
+                        e.side = side;
+                        e.price = key_to_price(side, key);
+                        if (const auto len = encode_event(m, e, names_, match_no_)) publish(m, len);
+                    }
+                    return true;
+                });
+        }
     }
 
     // ---------------- matching thread ----------------
@@ -386,80 +534,136 @@ private:
         return true;
     }
 
-    // An owner id is (generation << 4 | session slot): finding the session is an
-    // array access, and the generation makes ids of earlier clients not match.
-    Session* session_of(OwnerId owner) noexcept {
-        Session& s = sessions_[owner % kMaxSessions];
-        return s.owner == owner && s.state != State::Free ? &s : nullptr;
+    Account* account_of(OwnerId owner) noexcept {
+        if (LE_UNLIKELY(owner == kOperator)) return operator_;
+        const std::uint32_t i = account_index_.find(owner);
+        return LE_LIKELY(i != 0) ? &accounts_[i - 1] : nullptr;
+    }
+    // `config` = null: known only from the journal, or open house.
+    Account* add_account(OwnerId id, const AccountConfig* config) {
+        if (accounts_.size() == kMaxAccounts) return nullptr;
+        Account a;
+        a.id = id;
+        a.owner = config && config->is_operator ? kOperator : id;
+        a.secret = config ? &config->secret : nullptr;
+        accounts_.push_back(std::move(a));
+        account_index_.insert(id, static_cast<std::uint32_t>(accounts_.size()));
+        if (accounts_.back().owner == kOperator) operator_ = &accounts_.back();
+        return &accounts_.back();
     }
 
     void on_event(const Event& e) {
         std::uint8_t m[itch::kMaxMessage];
         if (const std::size_t len = encode_event(m, e, names_, match_no_)) publish(m, len);
+        on_private_event(e);
+    }
 
-        if (e.type == EventType::Trade) {
-            if (Session* maker = session_of(e.owner)) {
-                net::ExecReport r = report_for(e, net::ExecKind::Fill);
-                r.token = 0;  // the event carries the TAKER's token: not the maker's business
-                send_report(*maker, r);
-                if (e.leaves == 0) maker->resting->take(e.order_id);
-            }
-            if (Session* taker = session_of(e.other_owner)) {
-                net::ExecReport r = report_for(e, net::ExecKind::Fill);
-                r.order_id = e.other_id;
-                r.side = opposite(e.side);
-                r.leaves = e.other_leaves;
-                send_report(*taker, r);
-                if (e.other_leaves == 0) --taker->in_flight;
-            }
-            return;
-        }
-
-        Session* s = session_of(e.owner);
-        if (LE_UNLIKELY(s == nullptr)) return;
-        // Every command ends with exactly one of: Rejected, Rested, Canceled,
-        // Reduced, or a Trade that leaves the taker with 0 shares. That is when
-        // in_flight goes down.
+    // Everything the accounts need to know: who has which orders, which command
+    // is finished, and the reports. Every kind of event is handled here and only here.
+    //
+    // Every command ends with exactly one of: Rejected, Rested, Canceled, Reduced,
+    // AuctionStarted, Uncrossed, or a Trade that leaves the taker with 0 shares.
+    // That is when in_flight goes down.
+    void on_private_event(const Event& e) {
+        if (e.type == EventType::Trade) return on_trade(e);
+        if (LE_UNLIKELY(e.type == EventType::AuctionStarted || e.type == EventType::Uncrossed))
+            in_auction_[e.symbol] = e.type == EventType::AuctionStarted;
+        Account* a = account_of(e.owner);
+        if (LE_UNLIKELY(a == nullptr)) return;
         switch (e.type) {
-            case EventType::Accepted: send_report(*s, report_for(e, net::ExecKind::Accepted)); break;
+            case EventType::Accepted: send_report(*a, report_for(e, net::ExecKind::Accepted)); break;
             case EventType::Rejected: {
                 net::ExecReport r = report_for(e, net::ExecKind::Rejected);
                 r.leaves = 0;
-                send_report(*s, r);
-                --s->in_flight;
+                send_report(*a, r);
+                --a->in_flight;
                 break;
             }
             case EventType::Rested:
-                s->resting->insert(e.order_id, 1);
-                // The client hung up while this order was on its way to the book.
-                if (LE_UNLIKELY(s->state == State::Closing)) s->to_cancel.push_back(e.order_id);
-                --s->in_flight;
+                add_open(*a, e, e.order_id);
+                --a->in_flight;
                 break;
-            case EventType::Canceled: {
-                net::ExecReport r = report_for(e, net::ExecKind::Canceled);
-                send_report(*s, r);
-                if (e.on_book) s->resting->take(e.order_id);
-                --s->in_flight;
+            case EventType::Canceled:
+                send_report(*a, report_for(e, net::ExecKind::Canceled));
+                if (e.on_book) forget(*a, e.order_id);
+                --a->in_flight;
                 break;
-            }
             case EventType::Reduced: {  // a Replace that kept id and queue position
                 net::ExecReport r = report_for(e, net::ExecKind::Replaced);
                 r.new_order_id = e.order_id;
                 r.last_qty = e.leaves;
-                send_report(*s, r);
-                --s->in_flight;
+                send_report(*a, r);
+                if (OpenOrder* o = open_.find(e.order_id)) o->qty = e.leaves;
+                --a->in_flight;
                 break;
             }
-            case EventType::Replaced: {
+            case EventType::Replaced: {  // Rested or a Trade follows
                 net::ExecReport r = report_for(e, net::ExecKind::Replaced);
                 r.new_order_id = e.other_id;
-                send_report(*s, r);
-                s->resting->take(e.order_id);
+                send_report(*a, r);
+                forget(*a, e.order_id);
                 break;
             }
-            default: break;
+            case EventType::Replenished: {  // nobody's command: an iceberg shows its next part
+                net::ExecReport r = report_for(e, net::ExecKind::Replaced);
+                r.token = 0;  // the event carries the token of whoever traded
+                r.new_order_id = e.other_id;
+                r.last_qty = e.leaves;
+                send_report(*a, r);
+                forget(*a, e.order_id);
+                add_open(*a, e, e.other_id);
+                break;
+            }
+            case EventType::AuctionStarted:
+                send_report(*a, report_for(e, net::ExecKind::AuctionStarted));
+                --a->in_flight;
+                break;
+            case EventType::Uncrossed:
+                send_report(*a, report_for(e, net::ExecKind::Uncrossed));
+                --a->in_flight;
+                break;
+            case EventType::Trade: break;  // above
         }
     }
+    void on_trade(const Event& e) {
+        fill_resting(e, e.owner, e.order_id, e.leaves, e.side);
+        // In an auction both orders were resting. Otherwise other_id is the order
+        // that just came in, and it is somebody's unfinished command.
+        if (LE_UNLIKELY(e.auction != 0))
+            return fill_resting(e, e.other_owner, e.other_id, e.other_leaves, opposite(e.side));
+        if (Account* taker = account_of(e.other_owner)) {
+            net::ExecReport r = report_for(e, net::ExecKind::Fill);
+            r.order_id = e.other_id;
+            r.side = opposite(e.side);
+            r.leaves = e.other_leaves;
+            send_report(*taker, r);
+            if (e.other_leaves == 0) --taker->in_flight;
+        }
+    }
+    void fill_resting(const Event& e, OwnerId owner, OrderId id, Qty leaves, Side side) {
+        Account* a = account_of(owner);
+        OpenOrder* o = open_.find(id);
+        if (LE_UNLIKELY(a == nullptr)) return;
+        // The event's `leaves` is only the visible part of an iceberg. We know the
+        // whole, and "0 left" must mean to the client that the order is gone.
+        if (LE_LIKELY(o != nullptr)) leaves = o->qty -= e.qty;
+        net::ExecReport r = report_for(e, net::ExecKind::Fill);
+        r.token = 0;  // the event carries the TAKER's token: not the maker's business
+        r.order_id = id;
+        r.side = side;
+        r.leaves = leaves;
+        send_report(*a, r);
+        if (leaves == 0) forget(*a, id);
+    }
+    LE_INLINE void add_open(Account& a, const Event& e, OrderId id) {
+        open_.add(a.open, {id, kNil, kNil, e.price, e.leaves, a.owner, e.symbol, e.side, 0});
+        // The client hung up while this order was on its way to the book.
+        if (LE_UNLIKELY(a.closing)) a.to_cancel.push_back(id);
+    }
+    LE_INLINE void forget(Account& a, OrderId id) noexcept {
+        if (OpenOrder* o = open_.find(id)) open_.remove(a.open, *o);
+    }
+
     static net::ExecReport report_for(const Event& e, net::ExecKind kind) noexcept {
         net::ExecReport r;
         r.kind = kind;
@@ -473,9 +677,12 @@ private:
         r.leaves = e.leaves;
         return r;
     }
-    void send_report(Session& s, const net::ExecReport& r) {
-        if (s.state != State::Open) return;
+    LE_INLINE void send_report(Account& a, const net::ExecReport& r) {
+        if (LE_LIKELY(a.session != nullptr) && a.session->state == State::Open) send(*a.session, r);
+    }
+    void send(Session& s, const net::ExecReport& r) {
         ++stats_.reports;
+        s.sent = true;
         // A client that does not read fast enough must not make us use endless
         // memory or slow the others down. Cutting it off is the standard answer.
         if (LE_UNLIKELY(!s.out.append(&r, sizeof r))) {
@@ -502,17 +709,14 @@ private:
             }
             Session& s = *free;
             const auto slot = static_cast<std::uint32_t>(free - std::begin(sessions_));
+            // Buffers are allocated at the login, not for every stranger.
             net::hint_option(fd, IPPROTO_TCP, TCP_NODELAY, 1);
             net::hint_busy_poll(fd);
             net::detect_dead_peer(fd);
             s.fd = std::move(fd);
-            s.owner = ++s.generation * kMaxSessions + slot;
             s.in.clear();
-            s.out = net::ByteBuffer(cfg_.session_output_bytes);
-            s.resting.emplace(cfg_.max_open_per_session);
-            s.in_flight = 0;
-            s.to_cancel.clear();
-            s.state = State::Open;
+            s.missed_beats = 0;
+            s.state = State::Login;
             watch(s.fd, slot);
             ++stats_.sessions;
         }
@@ -521,16 +725,108 @@ private:
     bool serve_session(Session& s, bool readable) {
         std::size_t got = 0;
         const bool alive = !readable || s.in.fill_from(s.fd, got);
+        if (got != 0) s.heard = true;
         const std::uint64_t before = stats_.commands;
-        decode(s);
+        if (LE_UNLIKELY(s.state == State::Login)) login(s);
+        if (LE_UNLIKELY(s.state == State::Waiting)) open_session(s);
+        if (LE_LIKELY(s.state == State::Open)) decode(s);
         // After a hang-up, still process what was sent before it. epoll keeps
         // reporting the closed socket, so we come back here for the rest.
-        if (!alive && s.state == State::Open && net::next_frame(s.in) != net::Frame::Ready)
+        if (!alive && (s.state == State::Login ||
+                       (s.state == State::Open && net::next_frame(s.in) != net::Frame::Ready)))
             disconnect(s);
         return stats_.commands != before;
     }
 
+    LE_COLD void login(Session& s) {
+        const net::Frame f = net::next_frame(s.in);
+        if (f == net::Frame::NeedMore) return;
+        if (f == net::Frame::Garbage) {
+            ++stats_.protocol_errors;
+            return disconnect(s);
+        }
+        if (static_cast<net::MsgType>(s.in.data()[0]) != net::MsgType::Login)
+            return reject_login(s, 0, net::LoginReject::LoginRequired);
+        const auto m = net::take_message<net::LoginMsg>(s.in);
+        Account* a = m.account == 0 ? nullptr : account_of(m.account);
+        if (cfg_.accounts.empty()) {  // open house
+            if (m.account == 0) return reject_login(s, 0, net::LoginReject::BadCredentials);
+            if (a == nullptr) a = add_account(m.account, nullptr);
+            if (a == nullptr) return reject_login(s, m.account, net::LoginReject::Full);
+        } else {
+            // Compare with something even if there is no such account. Otherwise a
+            // faster "no" would tell which account ids exist.
+            static const std::string nobody(net::kMaxSecret, '?');
+            const bool known = a != nullptr && a->secret != nullptr;
+            const bool same = same_secret(known ? *a->secret : nobody, m.secret, m.secret_len);
+            if (!known || !same) return reject_login(s, m.account, net::LoginReject::BadCredentials);
+        }
+        // Refuse the second one instead of throwing the first one out: two copies
+        // of a program that both reconnect would otherwise fight forever.
+        if (a->session != nullptr)
+            return reject_login(s, m.account, net::LoginReject::AlreadyLoggedIn);
+        a->session = &s;
+        s.account = a;
+        s.keep_orders = m.keep_orders != 0;
+        s.state = State::Waiting;
+    }
+    LE_COLD void reject_login(Session& s, OwnerId account, net::LoginReject why) {
+        ++stats_.rejected_logins;
+        net::LoginReply r;
+        r.type = net::MsgType::LoginRejected;
+        r.account = account;
+        r.reason = why;
+        (void)!::send(s.fd.get(), &r, sizeof r, MSG_NOSIGNAL);
+        // Closing with unread input makes TCP send a "reset", which can overtake
+        // our answer. So read what is there first.
+        std::uint8_t rest[4096];
+        for (int i = 0; i < 16 && ::recv(s.fd.get(), rest, sizeof rest, 0) > 0; ++i) {}
+        disconnect(s);
+    }
+    LE_COLD void open_session(Session& s) {
+        Account& a = *s.account;
+        // Reports about commands of the previous connection would be a riddle to
+        // the new one. Wait until they are all through and the list is final.
+        if (a.closing || a.in_flight != 0 || !commands_->has_room()) return;
+        if (a.keep_orders != s.keep_orders && !cfg_.journal_path.empty()) {
+            Command note;  // so that a restarted exchange knows it too
+            note.type = kNoteKeepOrders;
+            note.owner = a.owner;
+            note.ts = ns_since_midnight();
+            note.qty = s.keep_orders;
+            (void)commands_->try_push(note);
+        }
+        a.keep_orders = s.keep_orders;
+        // Extra room, so that a long list alone cannot count as "reads too slowly".
+        s.out = net::ByteBuffer(cfg_.session_output_bytes + sizeof(net::LoginReply) +
+                                (a.open.count + std::size_t{1}) * sizeof(net::ExecReport));
+        s.rate = TokenBucket(cfg_.messages_per_second, cfg_.message_burst, 1e9 / ns_per_tick());
+        s.missed_beats = 0;
+        s.state = State::Open;
+        ++stats_.logins;
+        net::LoginReply hello;
+        hello.account = a.id;
+        hello.timeout_ms = cfg_.session_timeout_ms;
+        hello.open_orders = a.open.count;
+        (void)s.out.append(&hello, sizeof hello);
+        net::ExecReport r;
+        r.kind = net::ExecKind::OrderStatus;
+        open_.for_each(a.open, [&](const OpenOrder& o) {
+            r.side = o.side;
+            r.symbol = o.symbol;
+            r.order_id = o.id;
+            r.price = o.price;
+            r.last_qty = r.leaves = o.qty;
+            send(s, r);
+        });
+        r = {};
+        r.kind = net::ExecKind::EndOfStatus;
+        send(s, r);
+    }
+
     void decode(Session& s) {
+        Account& a = *s.account;
+        const std::uint64_t now = ticks();
         // Check for room BEFORE taking a message out. When the queue is full the
         // bytes stay here, then in the kernel, and finally TCP itself slows the
         // sender down. Waiting for room instead could deadlock: the matching
@@ -538,67 +834,148 @@ private:
         for (std::uint32_t n = 0; n < kCommandsPerTurn && commands_->has_room(); ++n) {
             const net::Frame f = net::next_frame(s.in);
             if (f == net::Frame::NeedMore) return;
-            Command c;
-            if (LE_UNLIKELY(f == net::Frame::Garbage || !net::take_command(s.in, c))) {
+            if (LE_UNLIKELY(f == net::Frame::Garbage)) {
                 ++stats_.protocol_errors;
                 return disconnect(s);
             }
-            c.owner = s.owner;  // from the connection, never from the message
-            c.ts = ns_since_midnight();
-            // Count unfinished commands too: each could still become an order.
-            // This also guarantees that `resting` can never overflow.
-            if (LE_UNLIKELY(c.type == CmdType::New &&
-                            s.resting->size() + s.in_flight >= cfg_.max_open_per_session)) {
-                refuse(s, c, net::kTooManyOrders);
+            // Over its rate limit: the same trick, just do not read on for now.
+            if (LE_UNLIKELY(!s.rate.take(now))) return;
+            Command c;
+            if (LE_UNLIKELY(!net::take_command(s.in, c))) {
+                if (!on_control(s)) {
+                    ++stats_.protocol_errors;
+                    return disconnect(s);
+                }
                 if (s.state != State::Open) return;
                 continue;
             }
-            submit(s, c);
+            c.owner = a.owner;  // from the login, never from the message
+            c.ts = ns_since_midnight();
+            Reason no = Reason::None;
+            if (LE_UNLIKELY(a.owner == kOperator)) no = Reason::NotAllowed;  // a referee does not play
+            // Count unfinished commands too: each could still become an order.
+            else if (LE_UNLIKELY(c.type == CmdType::New &&
+                                 a.open.count + a.in_flight >= cfg_.max_open_per_account))
+                no = net::kTooManyOrders;
+            if (LE_UNLIKELY(no != Reason::None)) {
+                refuse(s, c, no);
+                if (s.state != State::Open) return;
+                continue;
+            }
+            submit(a, c);
         }
+    }
+    // Messages that are not orders. False = a client has no business sending this.
+    LE_COLD bool on_control(Session& s) {
+        const auto type = static_cast<net::MsgType>(s.in.data()[0]);
+        if (type == net::MsgType::Heartbeat) {
+            (void)net::take_message<net::HeartbeatMsg>(s.in);
+            return true;
+        }
+        if (type != net::MsgType::StartAuction && type != net::MsgType::Uncross) return false;
+        const auto m = net::take_message<net::OperatorMsg>(s.in);
+        Command c;
+        c.type = type == net::MsgType::StartAuction ? CmdType::StartAuction : CmdType::Uncross;
+        c.token = m.token;
+        c.owner = kOperator;
+        c.ts = ns_since_midnight();
+        if (s.account->owner != kOperator) {
+            refuse(s, c, Reason::NotAllowed);
+            return true;
+        }
+        for (std::size_t i = 0; i < names_.size(); ++i)
+            if (std::memcmp(names_[i].data(), m.stock, 8) == 0) {
+                c.symbol = static_cast<SymbolId>(i);
+                submit(*s.account, c);
+                return true;
+            }
+        refuse(s, c, Reason::BadSymbol);
+        return true;
     }
     void refuse(Session& s, const Command& c, Reason why) {
         net::ExecReport r;
         r.kind = net::ExecKind::Rejected;
         r.reason = why;
         r.token = c.token;
+        r.order_id = c.order_id;
         r.symbol = c.symbol;
         r.side = c.side;
         r.price = c.price;
         r.last_qty = c.qty;
-        send_report(s, r);
+        send(s, r);
     }
-    void submit(Session& s, const Command& c) {
+    void submit(Account& a, const Command& c) {
         (void)commands_->try_push(c);  // cannot fail: has_room() was true and we are the only producer
-        ++s.in_flight;
+        ++a.in_flight;
         ++stats_.commands;
     }
 
-    // Cancel-on-disconnect: nobody is watching these orders any more. The IO
-    // thread knows the ids, so the matching thread sees only ordinary cancels
-    // and is never stuck in one long "cancel everything" job.
+    // Heartbeats and timeouts, once per beat (a fifth of the timeout). Beats are
+    // counted instead of comparing times, so if WE were paused for a minute, the
+    // clients do not all look dead at once.
+    LE_COLD void beat() {
+        last_beat_ = ticks();
+        for (Session& s : sessions_) {
+            if (s.state == State::Free) continue;
+            // A stranger must log in in time, whatever else it sends.
+            const bool stranger = s.state == State::Login;
+            // A complete message that waits here for its rate limit: the silence is our doing.
+            const bool held_back = s.state == State::Open && net::next_frame(s.in) == net::Frame::Ready;
+            s.missed_beats = !stranger && (s.heard || held_back) ? 0 : s.missed_beats + 1;
+            s.heard = false;
+            if (s.missed_beats >= net::kMissedBeats) {
+                ++stats_.timeouts;
+                disconnect(s);
+                continue;
+            }
+            if (s.state == State::Open && !s.sent) {
+                const net::HeartbeatMsg m;
+                (void)s.out.append(&m, sizeof m);  // full: then it has enough to read
+            }
+            s.sent = false;
+        }
+    }
+
+    // Cancel-on-disconnect, unless the client asked to keep its orders: nobody is
+    // watching them any more. The IO thread knows the ids, so the matching thread
+    // sees only ordinary cancels and is never stuck in one long "cancel everything".
     void disconnect(Session& s) {
+        Account* a = s.account;
+        const bool was_open = s.state == State::Open;
         s.fd.reset();  // also removes it from epoll
         s.in.clear();
         s.out = net::ByteBuffer(0);
-        s.state = State::Closing;
-        s.resting->for_each_key([&](OrderId id) { s.to_cancel.push_back(id); });
+        s.account = nullptr;
+        s.state = State::Free;
+        if (a == nullptr) return;
+        a->session = nullptr;
+        if (!was_open || a->keep_orders) return;
+        a->closing = true;
+        closing_.push_back(a);
+        open_.for_each(a->open, [&](const OpenOrder& o) { a->to_cancel.push_back(o.id); });
     }
-    bool finish_closing(Session& s) {
+    LE_COLD bool cancel_for_closing() {
         bool busy = false;
-        for (std::uint32_t n = 0;
-             n < kCommandsPerTurn && !s.to_cancel.empty() && commands_->has_room(); ++n) {
-            Command c;
-            c.type = CmdType::Cancel;
-            c.order_id = s.to_cancel.back();
-            c.owner = s.owner;
-            c.ts = ns_since_midnight();
-            s.to_cancel.pop_back();
-            submit(s, c);  // if it filled in the meantime the engine rejects this: fine
-            busy = true;
-        }
-        if (s.to_cancel.empty() && s.in_flight == 0) {
-            s.state = State::Free;
-            s.resting.reset();
+        for (std::size_t i = 0; i < closing_.size();) {
+            Account& a = *closing_[i];
+            for (std::uint32_t n = 0;
+                 n < kCommandsPerTurn && !a.to_cancel.empty() && commands_->has_room(); ++n) {
+                Command c;
+                c.type = CmdType::Cancel;
+                c.order_id = a.to_cancel.back();
+                c.owner = a.owner;
+                c.ts = ns_since_midnight();
+                a.to_cancel.pop_back();
+                submit(a, c);  // if it filled in the meantime the engine rejects this: fine
+                busy = true;
+            }
+            if (a.to_cancel.empty() && a.in_flight == 0) {
+                a.closing = false;
+                closing_[i] = closing_.back();
+                closing_.pop_back();
+            } else {
+                ++i;
+            }
         }
         return busy;
     }
@@ -623,9 +1000,17 @@ private:
     net::MoldPacketizer packetizer_;
     net::Fd feed_a_, feed_b_, retransmit_, listener_, epoll_;
     Session sessions_[kMaxSessions];
+    std::vector<Account> accounts_;
+    IdMap account_index_{kMaxAccounts};  // account id -> position in accounts_, plus 1
+    Account* operator_ = nullptr;
+    std::vector<Account*> closing_;
+    OpenOrders open_;
+    std::vector<bool> in_auction_;       // by symbol
+    Recovery recovery_;
     IoStats stats_;
     std::uint64_t match_no_ = 0;
     std::uint64_t last_packet_ = 0, heartbeat_ticks_ = 0;
+    std::uint64_t last_beat_ = 0, beat_ticks_ = 0;
     bool feed_flushed_ = true;
     std::uint32_t first_session_ = 0;
 

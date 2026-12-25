@@ -21,6 +21,7 @@ struct TraderConfig {
     net::Endpoint feed_a{"239.192.0.1", 31001};
     net::Endpoint feed_b{"239.192.0.2", 31002};
     std::string interface_ip = "127.0.0.1";
+    net::Credentials login{.account = 1};
     std::string symbol = "AAPL";
     std::uint32_t max_orders = 1U << 20;  // resting orders over ALL symbols on the feed
     MakerParams maker;
@@ -52,7 +53,7 @@ public:
           retransmit_ticks_(to_ticks(cfg.retransmit_timeout_ns)) {}
 
     void connect(const net::Endpoint& orders, const net::Endpoint& retransmit) {
-        orders_ = net::OrderClient(orders);
+        orders_ = net::OrderClient(orders, cfg_.login);
         retransmit_ = net::udp_sender(retransmit);
         net::hint_option(retransmit_, SOL_SOCKET, SO_RCVBUF, 8 << 20);
         net::hint_option(retransmit_, SOL_SOCKET, SO_RCVBUFFORCE, 8 << 20);
@@ -91,6 +92,7 @@ public:
     }
 
     bool connected() const noexcept { return orders_.connected(); }
+    const net::OrderClient& orders() const noexcept { return orders_; }
     bool session_over() const noexcept { return session_over_; }
     // Why the trader gave up on its book, or nullptr if it did not.
     const char* halt_reason() const noexcept { return halt_reason_; }
@@ -109,6 +111,7 @@ public:
     }
     const Histogram& packet_to_decision() const noexcept { return to_decision_; }
     const Histogram& packet_to_sent() const noexcept { return to_sent_; }
+    const Histogram& gap_time() const noexcept { return gap_time_; }  // how long each gap lasted
 
 private:
     // At most ONE request per quote is under way at any time. While we wait we
@@ -158,7 +161,14 @@ private:
         check_book();
         if (st == net::MoldStatus::Duplicate) ++stats_.duplicates;
         if (LE_UNLIKELY(st == net::MoldStatus::EndOfSession)) session_over_ = true;
-        if (LE_UNLIKELY(!was_gap && rx_.in_gap())) ++stats_.gaps;
+        if (LE_UNLIKELY(was_gap != rx_.in_gap())) {
+            if (was_gap) {
+                gap_time_.record(ticks() - gap_since_);
+            } else {
+                ++stats_.gaps;
+                gap_since_ = received;
+            }
+        }
         // During a gap the book is missing something, so its prices may be wrong.
         const bool ok = !rx_.in_gap() && !session_over_;
         if (st == net::MoldStatus::Duplicate && ok == quoting_allowed_) return;
@@ -181,7 +191,7 @@ private:
     LE_COLD void recover() {
         if (!retransmit_) return;
         std::uint8_t request[net::kMoldHeader];
-        if (rx_.make_request(request, ticks(), retransmit_ticks_)) {
+        while (rx_.make_request(request, ticks(), retransmit_ticks_)) {
             ++stats_.retransmit_requests;
             net::udp_send(retransmit_, request, sizeof request);
         }
@@ -216,12 +226,22 @@ private:
         return asked && s.next_price == price ? s.next_qty : 0;
     }
 
+    // TODO-merge: MarketBook gets `bool trading(SymbolId)` together with auctions.
+    // Until it has one, every stock always trades. Then this becomes a plain call.
+    template <class B>
+    static LE_INLINE bool in_normal_trading(const B& book, SymbolId locate) noexcept {
+        if constexpr (requires { book.trading(locate); }) return book.trading(locate);
+        else return true;
+    }
+
     // ---------------- decision ----------------
 
     // `received` = arrival time of the packet that caused this, 0 = not a packet.
     LE_NOINLINE void requote(std::uint64_t received) {
         want_ = Quotes{};
-        if (LE_LIKELY(quoting_allowed_ && !risk_.killed())) {
+        // During an auction the book may be crossed and nothing trades until the
+        // end, so its prices say little. Stay out.
+        if (LE_LIKELY(quoting_allowed_ && !risk_.killed() && in_normal_trading(book_, locate_))) {
             const Bbo b = others_bbo();
             if (b.two_sided() && b.bid < b.ask) {
                 const Price mid = b.bid + (b.ask - b.bid) / 2;
@@ -247,7 +267,7 @@ private:
     void reconcile(Slot& s, const Slot& other, Price price, Qty qty,
                              std::uint64_t received) {
         if (s.state != State::Idle && s.state != State::Live) return;  // wait for the answer
-        if (LE_UNLIKELY(!orders_.connected())) return;
+        if (LE_UNLIKELY(!orders_.ready())) return;
         if (s.state == State::Idle) {
             if (qty == 0 || meets(s.side, price, other)) return;
             if (!approved(s, qty, price)) return;
@@ -312,6 +332,10 @@ private:
     // Replies arrive in the order the engine produced them. The interesting case
     // is a fill that happens while our replace or cancel is on its way: we then
     // get the Fill first, and the Rejected ("unknown order") after it.
+    //
+    // A report about an order that is in neither slot: one that an earlier run
+    // of this trader left in the book. It is cancelled at login, but may trade
+    // before that, so it counts for position and risk.
     void on_report(const net::ExecReport& r) {
         Slot& s = r.side == Side::Buy ? bid_ : ask_;
         switch (r.kind) {
@@ -343,18 +367,30 @@ private:
                 s.leaves = r.leaves;
                 break;
             case net::ExecKind::Canceled:
+                risk_.release(r.side, r.last_qty);
                 if (r.order_id != s.id) return;
-                risk_.release(s.side, r.last_qty);
                 s.leaves = 0;
                 s.state = State::Idle;
                 break;
+            case net::ExecKind::OrderStatus:
+                risk_.adopt(r.side, r.leaves);
+                risk_.on_cancel_sent(ticks());
+                orders_.send_cancel(0, r.order_id);
+                return;
+            case net::ExecKind::EndOfStatus: break;  // now we may quote
             case net::ExecKind::Rejected: return on_reject(r);
+            case net::ExecKind::AuctionStarted:
+            case net::ExecKind::Uncrossed: return;  // only the operator gets these
         }
         requote(0);
     }
     // A rejected cancel or replace does not tell us the side, so match by token.
     void on_reject(const net::ExecReport& r) {
-        Slot* s = r.token == bid_.token ? &bid_ : r.token == ask_.token ? &ask_ : nullptr;
+        // Token 0: a cancel of an old order, which had just filled.
+        Slot* s = r.token == 0            ? nullptr
+                  : r.token == bid_.token ? &bid_
+                  : r.token == ask_.token ? &ask_
+                                          : nullptr;
         if (s == nullptr || s->state == State::Idle || s->state == State::Live) return;
         ++stats_.rejects;
         if (s->state == State::PendingNew || s->state == State::PendingReplace)
@@ -395,7 +431,8 @@ private:
     std::int64_t cash_ = 0;
     std::uint64_t stale_ticks_, retransmit_ticks_;
     Stats stats_;
-    Histogram to_decision_, to_sent_;
+    std::uint64_t gap_since_ = 0;
+    Histogram to_decision_, to_sent_, gap_time_;
 };
 
 }  // namespace le

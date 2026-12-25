@@ -3,7 +3,7 @@
 #include <optional>
 #include <thread>
 
-#include "app.hpp"
+#include "login.hpp"
 #include "le/common/thread.hpp"
 #include "le/trading/trader.hpp"
 
@@ -19,6 +19,8 @@ int main(int argc, char** argv) {
         cfg.feed_a = le::net::parse_endpoint(args.str("feed-a", "239.192.0.1:31001", "market data feed A"));
         cfg.feed_b = le::net::parse_endpoint(args.str("feed-b", "239.192.0.2:31002", "market data feed B"));
         cfg.interface_ip = args.str("interface", "127.0.0.1", "local IP of the multicast network card");
+        const auto account = args.num("account", le::OwnerId{1}, "account id");
+        const std::string accounts = args.str("accounts", "", "file with the line of that account");
         cfg.symbol = args.str("symbol", "AAPL", "stock to trade");
         cfg.max_orders = args.num("max-orders", cfg.max_orders, "resting orders over all symbols");
         cfg.maker.quote_qty = args.num("qty", cfg.maker.quote_qty, "shares per quote");
@@ -40,6 +42,7 @@ int main(int argc, char** argv) {
         args.done();
         if (!(cfg.risk.messages_per_second > 0)) args.fail("--risk-rate must be above 0");
 
+        cfg.login = app::find_login(accounts, account);
         app::stop_on_signals();
         auto trader = std::make_unique<le::Trader>(cfg);
         for (int tries = 0;; ++tries) {  // the exchange may still be starting
@@ -67,7 +70,9 @@ int main(int argc, char** argv) {
                 std::fprintf(stderr, "trader: STOPPED QUOTING: %s\n", trader->halt_reason());
             }
         }
-        const char* why = !trader->connected()     ? "connection lost"
+        if (trader->orders().login_reject() != le::net::LoginReject::None)
+            throw std::runtime_error(std::string("login failed: ") + trader->orders().why_disconnected());
+        const char* why = !trader->connected()     ? trader->orders().why_disconnected()
                           : trader->session_over() ? "exchange closed"
                                                    : "stopped";
         const bool confirmed = trader->shutdown();
@@ -94,6 +99,8 @@ int main(int argc, char** argv) {
         le::Histogram::print_header();
         trader->packet_to_decision().print_row("packet received -> decision", le::ns_per_tick());
         trader->packet_to_sent().print_row("packet received -> order sent", le::ns_per_tick());
+        if (trader->gap_time().count() != 0)
+            trader->gap_time().print_row("messages missing -> repaired", le::ns_per_tick());
         return 0;
     });
 }

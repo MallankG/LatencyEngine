@@ -1,179 +1,9 @@
 // The whole system over real loopback sockets: exchange, clients and trader.
 // Except for the last test, one thread steps everybody in turn, so there are no
 // races and a failure can be repeated.
-#include <gtest/gtest.h>
-
-#include <deque>
-#include <filesystem>
-#include <functional>
-#include <map>
-#include <random>
-
-#include "le/exchange/exchange.hpp"
-#include "le/trading/trader.hpp"
+#include "system_rig.hpp"
 
 namespace {
-using namespace le;
-using net::ExecKind;
-using net::ExecReport;
-
-constexpr Price kMid = 1'500'000;
-
-struct Client {
-    net::OrderClient tcp;
-    std::vector<ExecReport> got;
-    explicit Client(const Exchange& ex) : tcp({"127.0.0.1", ex.tcp_port()}) {}
-    void poll() {
-        tcp.poll([this](const ExecReport& r) { got.push_back(r); });
-    }
-    void buy(std::uint64_t token, Qty q, Price p, OrdType t = OrdType::Limit, SymbolId s = 0) {
-        tcp.send_new(token, s, Side::Buy, t, q, p);
-    }
-    void sell(std::uint64_t token, Qty q, Price p, OrdType t = OrdType::Limit, SymbolId s = 0) {
-        tcp.send_new(token, s, Side::Sell, t, q, p);
-    }
-};
-
-ExchangeConfig small_config() {
-    ExchangeConfig cfg;
-    cfg.feed_a = cfg.feed_b = {"127.0.0.1", 9};  // replaced where a test listens
-    cfg.symbols = {"AAPL", "MSFT"};
-    cfg.max_orders = 20'000;
-    cfg.max_open_per_session = 2'000;
-    cfg.history_messages = 1 << 17;
-    cfg.heartbeat_ns = 1'000'000;
-    return cfg;
-}
-TraderConfig trader_config(Qty quote_qty) {
-    TraderConfig cfg;
-    cfg.feed_a = cfg.feed_b = {"127.0.0.1", 0};
-    cfg.max_orders = 20'000;
-    cfg.maker.quote_qty = quote_qty;
-    cfg.risk.messages_per_second = 1e6;
-    cfg.risk.burst = 1000;
-    cfg.stale_ns = 60'000'000'000;  // tests may be paused for a long time on a busy machine
-    return cfg;
-}
-
-// Everything that takes part, stepped round-robin.
-struct Rig {
-    std::unique_ptr<Exchange> ex;
-    std::unique_ptr<Trader> trader;
-    std::deque<Client> clients;
-
-    explicit Rig(const ExchangeConfig& cfg) : ex(std::make_unique<Exchange>(cfg)) {}
-    // The trader opens its feed sockets first, then the exchange learns the ports.
-    Rig(ExchangeConfig cfg, const TraderConfig& tc) : trader(std::make_unique<Trader>(tc)) {
-        cfg.feed_a.port = trader->feed_a_port();
-        cfg.feed_b.port = trader->feed_b_port();
-        ex = std::make_unique<Exchange>(cfg);
-        connect_trader();
-    }
-    void connect_trader() {
-        trader->connect({"127.0.0.1", ex->tcp_port()}, {"127.0.0.1", ex->retransmit_port()});
-    }
-    Client& client() { return clients.emplace_back(*ex); }
-
-    void step() {
-        ex->io_poll();
-        while (ex->match_poll()) {}
-        ex->io_poll();
-        if (trader) trader->poll();
-        for (auto& c : clients) c.poll();
-    }
-    // The time limit only matters when something is broken.
-    bool until(const std::function<bool()>& ok, std::uint64_t limit_ns = 20'000'000'000) {
-        const std::uint64_t end = mono_ns() + limit_ns;
-        while (!ok()) {
-            if (mono_ns() > end) return false;
-            step();
-        }
-        return true;
-    }
-    bool trader_caught_up() const {
-        return trader->receiver().expected() == ex->next_sequence() && !trader->receiver().in_gap();
-    }
-};
-
-using Line = std::tuple<Price, OrderId, Qty>;
-std::vector<Line> orders_of(const Book* book, Side side, const OrderPool& pool) {
-    std::vector<Line> v;
-    if (book == nullptr) return v;
-    book->side(side).for_each([&](std::int32_t key, const Level& l) {
-        for (OrderIdx i = l.head; i != kNil; i = pool[i].next)
-            v.emplace_back(key_to_price(side, key), pool[i].id, pool[i].qty);
-        return true;
-    });
-    return v;
-}
-// Same orders, same sizes, same queue positions, on every level.
-void expect_same_books(const Exchange& ex, const Trader& t) {
-    for (std::size_t s = 0; s < ex.engine().symbols(); ++s)
-        for (const Side side : {Side::Buy, Side::Sell}) {
-            const auto sym = static_cast<SymbolId>(s);
-            EXPECT_EQ(orders_of(&ex.engine().book(sym), side, ex.engine().pool()),
-                      orders_of(t.book().book(locate_of(sym)), side, t.book().pool()))
-                << "symbol " << s << " side " << int(index_of(side));
-        }
-    const auto& st = t.book().stats();
-    EXPECT_EQ(st.unknown_order + st.inconsistent + st.capacity_drops, 0U);
-    EXPECT_EQ(t.stats().bad_messages + t.stats().bad_packets, 0U);
-}
-
-// Trades at random, and keeps score of its shares and money.
-struct RandomPlayer {
-    Client* c;
-    std::mt19937_64 rng;
-    std::vector<OrderId> resting;
-    std::size_t seen = 0;
-    std::int64_t shares[2] = {0, 0}, cash = 0;
-
-    RandomPlayer(Client& client, std::uint64_t seed) : c(&client), rng(seed) {}
-    void act() {
-        catch_up();
-        const auto r = rng() % 100;
-        const OrderId any = resting.empty() ? 0 : resting[rng() % resting.size()];
-        const Price near = kMid + static_cast<Price>(rng() % 21) * 100 - 1000;
-        const Qty qty = 100 * static_cast<Qty>(1 + rng() % 5);
-        if (any && r < 25) return void(c->tcp.send_cancel(1, any));
-        if (any && r < 35) return void(c->tcp.send_replace(2, any, qty, near));
-        const Side side = rng() % 2 ? Side::Buy : Side::Sell;
-        const Price away = static_cast<Price>(rng() % 15) * 100 - 100;
-        c->tcp.send_new(3, static_cast<SymbolId>(rng() % 2), side, r < 50 ? OrdType::Ioc : OrdType::Limit,
-                        qty, side == Side::Buy ? kMid - away : kMid + away);
-    }
-    void catch_up() {
-        for (; seen < c->got.size(); ++seen) {
-            const ExecReport& r = c->got[seen];
-            if (r.kind == ExecKind::Accepted) resting.push_back(r.order_id);
-            if (r.kind == ExecKind::Replaced && r.new_order_id != r.order_id) {
-                std::erase(resting, r.order_id);
-                resting.push_back(r.new_order_id);
-            }
-            if (r.kind == ExecKind::Canceled || (r.kind == ExecKind::Fill && r.leaves == 0))
-                std::erase(resting, r.order_id);
-            if (r.kind == ExecKind::Fill) {
-                const std::int64_t sign = r.side == Side::Buy ? 1 : -1;
-                shares[r.symbol] += sign * r.last_qty;
-                cash -= sign * static_cast<std::int64_t>(r.price) * r.last_qty;
-            }
-        }
-    }
-};
-
-std::string temp_file(const char* name) {
-    const auto p = std::filesystem::temp_directory_path() /
-                   ("le_" + std::to_string(::getpid()) + "_" + name);
-    std::filesystem::remove(p);
-    return p.string();
-}
-std::uint64_t replay_hash(const std::string& path) {
-    const JournalReader r(path);
-    MatchingEngine e(r.n_symbols(), r.max_orders());
-    for (const Command& c : r.commands()) e.process(c, [](const Event&) {});
-    return e.state_hash();
-}
-
 // ---------------- order entry ----------------
 
 TEST(System, FillsAreReportedToBothSides) {
@@ -261,7 +91,7 @@ TEST(System, RejectsSayWhy) {
 
 TEST(System, OpenOrderLimitPerSession) {
     ExchangeConfig cfg = small_config();
-    cfg.max_open_per_session = 5;
+    cfg.max_open_per_account = 5;
     Rig rig(cfg);
     Client &a = rig.client(), &b = rig.client();
     for (std::uint64_t i = 1; i <= 8; ++i) a.buy(i, 100, kMid);  // all in one go
@@ -321,7 +151,7 @@ TEST(System, CancelOnDisconnect) {
 
 TEST(System, GarbageGetsDisconnectedAndOrdersCancelled) {
     Rig rig(small_config());
-    const net::Fd raw = net::tcp_connect({"127.0.0.1", rig.ex->tcp_port()});
+    const net::Fd raw = raw_login(*rig.ex);
     net::NewMsg m;
     m.qty = 100;
     m.price = kMid;
@@ -337,7 +167,7 @@ TEST(System, SlowConsumerIsCutOff) {
     ExchangeConfig cfg = small_config();
     cfg.session_output_bytes = 16 * sizeof(ExecReport);
     Rig rig(cfg);
-    const net::Fd raw = net::tcp_connect({"127.0.0.1", rig.ex->tcp_port()});  // never reads
+    const net::Fd raw = raw_login(*rig.ex);  // never reads
     net::hint_option(raw, SOL_SOCKET, SO_RCVBUF, 4096);
     const std::vector<net::CancelMsg> burst(64);  // each earns a reject
     const auto keep_sending = [&] {
@@ -353,7 +183,7 @@ TEST(System, SlowConsumerIsCutOff) {
 TEST(System, HugeSweepOverflowsTheEventQueueWithoutDeadlock) {
     constexpr std::size_t kOrders = Exchange::kQueue + 5000;
     ExchangeConfig cfg = small_config();
-    cfg.max_orders = cfg.max_open_per_session = kOrders + 100;
+    cfg.max_orders = cfg.max_open_per_account = kOrders + 100;
     cfg.session_output_bytes = 8 << 20;
     Rig rig(cfg);
     Client &a = rig.client(), &b = rig.client();
@@ -377,7 +207,7 @@ TEST(System, FullCommandQueueSlowsClientsDownFairlyAndLosesNothing) {
     ExchangeConfig cfg = small_config();
     cfg.session_output_bytes = 16 << 20;
     Rig rig(cfg);
-    const net::Fd greedy = net::tcp_connect({"127.0.0.1", rig.ex->tcp_port()});
+    const net::Fd greedy = raw_login(*rig.ex);
     std::vector<net::CancelMsg> flood(kFlood);  // every one gets a reject with its token
     for (std::size_t i = 0; i < kFlood; ++i) flood[i].token = i;
     std::size_t sent = 0;
@@ -388,10 +218,16 @@ TEST(System, FullCommandQueueSlowsClientsDownFairlyAndLosesNothing) {
     };
     std::vector<std::uint64_t> replies;
     net::ByteBuffer in(1 << 16);
+    bool welcomed = false;
     const auto read_replies = [&] {
         std::size_t got = 0;
         in.fill_from(greedy, got);
-        while (net::next_frame(in) == net::Frame::Ready)
+        if (!welcomed && in.size() >= sizeof(net::LoginReply) + sizeof(ExecReport)) {
+            welcomed = true;
+            EXPECT_EQ(net::take_message<net::LoginReply>(in).type, net::MsgType::LoginAccepted);
+            EXPECT_EQ(net::take_message<ExecReport>(in).kind, ExecKind::EndOfStatus);
+        }
+        while (welcomed && net::next_frame(in) == net::Frame::Ready)
             replies.push_back(net::take_message<ExecReport>(in).token);
     };
 
@@ -573,11 +409,17 @@ struct Script {
     net::ByteBuffer in{1 << 16};
     std::uint64_t dropped = 0;
 
-    explicit Script(const TraderConfig& cfg)
+    // `left_over`: status reports of orders from an earlier run.
+    explicit Script(const TraderConfig& cfg, const std::vector<ExecReport>& left_over = {})
         : trader(cfg), feed(net::udp_sender({"127.0.0.1", trader.feed_a_port()})) {
         trader.connect({"127.0.0.1", net::local_port(listener)}, {"127.0.0.1", net::local_port(retransmit)});
         while (!tcp) tcp = net::Fd(::accept4(listener.get(), nullptr, nullptr, SOCK_NONBLOCK));
         net::set_nodelay(tcp);  // without this, Nagle delays our second report by 40 ms
+        const net::LoginReply hello{.account = 1, .timeout_ms = 60'000};
+        EXPECT_EQ(::send(tcp.get(), &hello, sizeof hello, 0), static_cast<ssize_t>(sizeof hello));
+        for (const ExecReport& r : left_over)
+            EXPECT_EQ(::send(tcp.get(), &r, sizeof r, 0), static_cast<ssize_t>(sizeof r));
+        report(ExecKind::EndOfStatus, 0, Side::Buy, 0, 0, 0, 0);
         std::uint8_t m[50];
         publish(m, itch::encode_directory(m, 7, "AAPL    ", 0));
     }
@@ -618,7 +460,10 @@ struct Script {
             trader.poll();
             std::size_t got = 0;
             in.fill_from(tcp, got);
-            if (net::next_frame(in) == net::Frame::Ready) {
+            while (net::next_frame(in) == net::Frame::Ready) {
+                const auto type = static_cast<net::MsgType>(in.data()[0]);
+                if (type == net::MsgType::Login) { (void)net::take_message<net::LoginMsg>(in); continue; }
+                if (type == net::MsgType::Heartbeat) { (void)net::take_message<net::HeartbeatMsg>(in); continue; }
                 Command c;
                 EXPECT_TRUE(net::take_command(in, c));
                 return c;
@@ -803,14 +648,12 @@ TEST(TraderScript, GapPullsQuotesAndRecoveryBringsThemBack) {
     ASSERT_EQ(::recvfrom(s.retransmit.get(), req, sizeof req, 0, reinterpret_cast<sockaddr*>(&from),
                          &from_len), 20);
     const net::MoldHeader h = net::read_mold_header(req);
-    EXPECT_EQ(h.count, 2);
+    EXPECT_EQ(h.count, 1);  // the second one has arrived and is waiting
     net::MoldPacketizer again(h.session, h.sequence);
     const auto send = [&](const std::uint8_t* p, std::size_t n) {
         ::sendto(s.retransmit.get(), p, n, 0, net::as_sockaddr(from), from_len);
     };
     again.add(lost, len, send);
-    std::uint8_t second[50];
-    again.add(second, itch::encode_add(second, 7, 501, Side::Sell, 100, "AAPL    ", kMid + 600, 0), send);
     again.flush(send);
     const auto c = s.next();
     ASSERT_TRUE(c);
