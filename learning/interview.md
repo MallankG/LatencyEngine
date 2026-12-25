@@ -104,6 +104,14 @@ Practise these on paper, 20 to 30 minutes each:
 4. A matching loop for limit orders with price-time priority.
 5. A function that takes a TCP byte stream and returns whole messages.
 
+## The browser version
+
+**How do you know the browser runs the same thing as Linux?**
+One fixed market with lost packets, an auction and a crash is squeezed into a few hashes. The Linux test and the browser test must both get the same numbers. A visitor can press a button and check it too.
+
+**Why no server?**
+Nothing needs one. The engine is 170 KB of WebAssembly, every visitor gets a private market, and there is nothing to pay for or to attack.
+
 ## Questions that go beyond the project
 
 **What would you change for real production use?**

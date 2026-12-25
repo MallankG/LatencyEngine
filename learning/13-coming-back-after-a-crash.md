@@ -1,6 +1,6 @@
 # 13. Coming back after a crash
 
-Code: [accounts.hpp](../include/le/exchange/accounts.hpp), [journal.hpp](../include/le/exchange/journal.hpp), [exchange.hpp](../include/le/exchange/exchange.hpp), [snapshot.hpp](../include/le/exchange/snapshot.hpp)
+Code: [accounts.hpp](../engine/include/le/exchange/accounts.hpp), [journal.hpp](../engine/include/le/exchange/journal.hpp), [exchange.hpp](../engine/include/le/exchange/exchange.hpp), [snapshot.hpp](../engine/include/le/exchange/snapshot.hpp)
 
 Everything so far worked while all programs stayed alive. This chapter is about what happens when they do not.
 

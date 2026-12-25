@@ -54,7 +54,7 @@ Line up the buyers from the highest price down, and the sellers from the lowest 
 - Every price from `lo` to `hi` suits all pairs. So all these prices trade the same number of shares.
 - No price can trade more: the next buyer pays less than the next seller asks.
 
-So `find_cross` in [matching_engine.hpp](../../../include/le/match/matching_engine.hpp) needs only `lo`, `hi`, and the first shares without a partner on each side. Those shares decide rule 2: a price strictly between them leaves nobody over.
+So `find_cross` in [matching_engine.hpp](../../../engine/include/le/match/matching_engine.hpp) needs only `lo`, `hi`, and the first shares without a partner on each side. Those shares decide rule 2: a price strictly between them leaves nobody over.
 
 Two more details:
 
@@ -88,7 +88,7 @@ In normal trading only one order of a trade is on the book. In an auction both a
 
 ## How to check it
 
-- The rules are tests in [test_matching.cpp](../../../tests/test_matching.cpp), from `Matching.DuringAnAuctionOrdersOnlyCollect` to `Matching.AnAuctionMayTradeTwoOrdersOfTheSameOwner`.
+- The rules are tests in [test_matching.cpp](../../../engine/tests/test_matching.cpp), from `Matching.DuringAnAuctionOrdersOnlyCollect` to `Matching.AnAuctionMayTradeTwoOrdersOfTheSameOwner`.
 - The reference engine does it the slow way: it tries every price where something can change. `MatchingFuzz.Auctions` and `MatchingFuzz.TinyAuctions` compare the two.
 - The tests also check that the book is never crossed outside an auction.
-- `ItchEncode.*` in [test_itch.cpp](../../../tests/test_itch.cpp) checks the messages byte by byte.
+- `ItchEncode.*` in [test_itch.cpp](../../../engine/tests/test_itch.cpp) checks the messages byte by byte.

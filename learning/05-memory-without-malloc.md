@@ -8,7 +8,7 @@ So: get all memory at startup, then hand it out ourselves.
 
 ## The order pool
 
-Code: [order_pool.hpp](../include/le/memory/order_pool.hpp)
+Code: [order_pool.hpp](../engine/include/le/memory/order_pool.hpp)
 
 One big array of `OrderNode`. Freed slots form a linked list, using their own `next` field, so the free list needs no extra memory.
 
@@ -39,7 +39,7 @@ Reading the slot is one mask. But slots are reused, so an old id could point at 
 
 ### The trader: a hash map
 
-The trader **receives** ids chosen by an exchange, so it needs a map. Code: [id_map.hpp](../include/le/memory/id_map.hpp).
+The trader **receives** ids chosen by an exchange, so it needs a map. Code: [id_map.hpp](../engine/include/le/memory/id_map.hpp).
 
 `std::unordered_map` allocates a node per entry and follows a pointer to it. Ours is **open addressing**: one flat array. If your slot is taken, use the next free one (**linear probing**). The next slot is normally in the same cache line, so a few extra steps cost almost nothing.
 

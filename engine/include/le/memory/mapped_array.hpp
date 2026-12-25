@@ -1,7 +1,10 @@
 #pragma once
 // Fixed-size zeroed array straight from mmap. Used for every large table.
+#if !defined(__EMSCRIPTEN__)
 #include <sys/mman.h>
+#endif
 
+#include <cstdlib>
 #include <new>
 #include <type_traits>
 #include <utility>
@@ -24,6 +27,12 @@ public:
     MappedArray() = default;
     MappedArray(std::size_t n, Pages pages) : size_(n), bytes_(n * sizeof(T)) {
         if (n == 0) return;
+#if defined(__EMSCRIPTEN__)  // no pages to map in WebAssembly
+        void* p = std::calloc(n, sizeof(T));
+        if (!p) throw std::bad_alloc{};
+        data_ = static_cast<T*>(p);
+        (void)pages;
+#else
         void* p = mmap(nullptr, bytes_, PROT_READ | PROT_WRITE,
                        MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
         if (p == MAP_FAILED) throw std::bad_alloc{};
@@ -34,9 +43,14 @@ public:
             auto* c = static_cast<volatile char*>(p);
             for (std::size_t i = 0; i < bytes_; i += 4096) c[i] = 0;
         }
+#endif
     }
     ~MappedArray() {
+#if defined(__EMSCRIPTEN__)
+        std::free(data_);
+#else
         if (data_) munmap(data_, bytes_);
+#endif
     }
     MappedArray(MappedArray&& o) noexcept
         : data_(std::exchange(o.data_, nullptr)),

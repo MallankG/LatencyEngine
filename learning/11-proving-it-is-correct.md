@@ -4,7 +4,7 @@ Fast and wrong is worthless. Clever code has more places for bugs to hide, so it
 
 ## 1. Example tests
 
-"Two buys at the same price. A sell arrives. The older buy trades first." Easy to read and good as documentation. But they only cover cases you thought of. See [test_matching.cpp](../tests/test_matching.cpp).
+"Two buys at the same price. A sell arrives. The older buy trades first." Easy to read and good as documentation. But they only cover cases you thought of. See [test_matching.cpp](../engine/tests/test_matching.cpp).
 
 ## 2. Differential tests
 
@@ -13,7 +13,7 @@ The most valuable tests here. Write the program **twice**:
 - `MatchingEngine`: fast and complicated
 - `ReferenceEngine`: `std::map` and `std::list`, slow and obvious
 
-Give both the same random commands and compare **every event**. If they ever differ, one is wrong. See [test_matching_fuzz.cpp](../tests/test_matching_fuzz.cpp).
+Give both the same random commands and compare **every event**. If they ever differ, one is wrong. See [test_matching_fuzz.cpp](../engine/tests/test_matching_fuzz.cpp).
 
 Details that make it work:
 

@@ -14,6 +14,11 @@ namespace le {
 LE_INLINE std::uint64_t ticks() noexcept {
 #if defined(__x86_64__)
     return __rdtsc();
+#elif defined(__EMSCRIPTEN__)
+    timespec ts{};  // no cycle counter in a browser, and the clock there is coarse
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return static_cast<std::uint64_t>(ts.tv_sec) * 1'000'000'000ULL +
+           static_cast<std::uint64_t>(ts.tv_nsec);
 #else
     std::uint64_t v;
     asm volatile("mrs %0, cntvct_el0" : "=r"(v));
@@ -29,6 +34,8 @@ LE_INLINE std::uint64_t ticks_begin() noexcept {
     const auto t = __rdtsc();
     _mm_lfence();
     return t;
+#elif defined(__EMSCRIPTEN__)
+    return ticks();
 #else
     asm volatile("isb");
     return ticks();
@@ -40,6 +47,8 @@ LE_INLINE std::uint64_t ticks_end() noexcept {
     const auto t = __rdtscp(&aux);
     _mm_lfence();
     return t;
+#elif defined(__EMSCRIPTEN__)
+    return ticks();
 #else
     asm volatile("isb");
     return ticks();

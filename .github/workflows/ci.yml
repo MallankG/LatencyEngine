@@ -15,6 +15,11 @@ env:
   # UBSan only prints by default. This makes a finding fail the test.
   UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
 
+# The C++ lives in engine/.
+defaults:
+  run:
+    working-directory: engine
+
 jobs:
   test:
     name: ${{ matrix.name }}
@@ -63,5 +68,23 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: crashing-inputs
-          path: crash-*
+          path: engine/crash-*
           if-no-files-found: ignore
+
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e

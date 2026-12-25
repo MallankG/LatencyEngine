@@ -57,6 +57,11 @@ public:
     Bbo bbo(SymbolId s) const noexcept { return books_[s] ? books_[s]->bbo() : Bbo{}; }
     const Book* book(SymbolId s) const noexcept { return books_[s].get(); }
     const OrderPool& pool() const noexcept { return pool_; }
+    // The resting order with this id, or nullptr.
+    const OrderNode* order(OrderId id) const noexcept {
+        const OrderIdx i = ids_.find(id);
+        return i == kNil ? nullptr : &pool_[i];
+    }
     const Stats& stats() const noexcept { return stats_; }
     char system_event() const noexcept { return system_event_; }
     // False during an auction or a halt: orders only collect, and the book may

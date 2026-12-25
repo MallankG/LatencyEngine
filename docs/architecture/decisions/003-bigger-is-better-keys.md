@@ -15,7 +15,7 @@ For buyers, a higher price is better. For sellers, a lower price is better. Ever
 
 ## Choice
 
-`price_to_key(side, price)` returns `price` for buys and `-price` for sells. The ladder only knows keys. `key_to_price` converts back. Both are in [types.hpp](../../../include/le/common/types.hpp).
+`price_to_key(side, price)` returns `price` for buys and `-price` for sells. The ladder only knows keys. `key_to_price` converts back. Both are in [types.hpp](../../../engine/include/le/common/types.hpp).
 
 | Side | Prices | Keys | Best |
 |---|---|---|---|
@@ -40,4 +40,4 @@ Markets where a price can be zero or negative, such as spreads or some energy co
 
 ## How to check it
 
-`PriceKey.BiggerKeyIsAlwaysTheBetterPrice` in [test_common.cpp](../../../tests/test_common.cpp) checks the rule itself. Every fuzz test sends orders to both sides at random and compares with the reference engine. A sign mistake shows up as a wrong best price or a wrong trade within a few commands.
+`PriceKey.BiggerKeyIsAlwaysTheBetterPrice` in [test_common.cpp](../../../engine/tests/test_common.cpp) checks the rule itself. Every fuzz test sends orders to both sides at random and compares with the reference engine. A sign mistake shows up as a wrong best price or a wrong trade within a few commands.

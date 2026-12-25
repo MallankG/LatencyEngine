@@ -39,6 +39,14 @@ This is a learning project for one machine or a small trusted network. **Do not 
 
 These are acceptable for a demo. For a real system, the first steps would be encryption (TLS), hashed secrets, and a limit on how far an order may be from the market.
 
+## The web page
+
+It is only files: no server code, no login, no database, no cookies, no tracking. The engine runs inside the visitor's browser, and a market data file that somebody opens is read there and sent nowhere.
+
+- WebAssembly keeps the C++ in its own memory. A bug could stop the page, but not read the visitor's files.
+- An opened file is untrusted: every length is checked before use, with tests on damaged files. Names from it are shown as text, limited to letters, digits and dots.
+- The site's headers allow scripts and connections only from its own address, and other sites cannot put it in a frame.
+
 ## If you find a problem
 
 Open an issue with the input that triggers it. For a crash in a parser, please attach the exact bytes.

@@ -30,10 +30,17 @@ You own the project once you can rebuild a part with the file closed. [rebuild-i
 | 12 | [Icebergs and auctions](12-icebergs-and-auctions.md) | Hidden size, one fair price | |
 | 13 | [Coming back after a crash](13-coming-back-after-a-crash.md) | Identity, recovery, joining late | |
 | 14 | [Skipping the kernel](14-skipping-the-kernel.md) | Kernel bypass with AF_XDP | `xdp_bench.sh` |
+| 15 | [The same code in a browser](15-the-same-code-in-a-browser.md) | WebAssembly, simulated time, proving that two builds agree | The web page |
 
 Before interviews: [interview.md](interview.md) has questions about this project with short answers.
 
 ## Run the labs
+
+The C++ is in the `engine/` folder. All commands in this course run there:
+
+```bash
+cd engine
+```
 
 ```bash
 cmake -S . -B build -G Ninja && cmake --build build
@@ -44,6 +51,6 @@ cmake -S . -B build -G Ninja && cmake --build build
 
 ## Suggested pace
 
-About 10 hours a week: chapters 1 to 3 in week 1, 4 and 5 in week 2, 6 in week 3, 7 in week 4, 8 and 9 in weeks 5 and 6, 10 and 11 in week 7, 12 to 14 in week 8. Then start [rebuild-it.md](rebuild-it.md).
+About 10 hours a week: chapters 1 to 3 in week 1, 4 and 5 in week 2, 6 in week 3, 7 in week 4, 8 and 9 in weeks 5 and 6, 10 and 11 in week 7, 12 to 15 in week 8. Then start [rebuild-it.md](rebuild-it.md).
 
 Why each design was chosen over the alternatives is in [docs/architecture](../docs/architecture/README.md). The chapters explain *how things work*. The decision records explain *why this and not that*.

@@ -1,6 +1,6 @@
 # 6. The matching engine
 
-Code: [matching_engine.hpp](../include/le/match/matching_engine.hpp). Read `on_new` and `match_and_rest` side by side with this page.
+Code: [matching_engine.hpp](../engine/include/le/match/matching_engine.hpp). Read `on_new` and `match_and_rest` side by side with this page.
 
 ## Shape
 
@@ -67,7 +67,7 @@ Matching one stock cannot run in parallel: order 2 depends on what order 1 did. 
 
 ## Exercises
 
-1. **Trace it:** open [test_matching.cpp](../tests/test_matching.cpp), pick three tests and draw the book before and after.
+1. **Trace it:** open [test_matching.cpp](../engine/tests/test_matching.cpp), pick three tests and draw the book before and after.
 2. **Break it:** take from `tail` instead of `head`. How many steps does the fuzz test need to notice?
 3. **Build it:** change the self-trade rule to "cancel the resting order and continue". Change both engines, and FOK.
 4. **Build it:** iceberg orders, which show only part of their size.

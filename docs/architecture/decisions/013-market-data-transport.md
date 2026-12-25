@@ -32,7 +32,7 @@ Every trader needs the same stream of book changes, at the same time, with nothi
 - If both copies are lost, the receiver sees a jump in the numbers. It sends a request with the first missing sequence number to a retransmit server. The exchange answers from a **history ring**, a fixed-size buffer of recent messages (about 1 million by default). One request asks for at most 2,048 messages. If the answer does not close the gap, the receiver asks again after 5 ms.
 - When it is quiet, the exchange sends **heartbeats** every 100 ms: packets with no messages that carry the next sequence number. Without them, a receiver could not notice that the last packet was lost.
 
-All three sources (A, B and the retransmit answers) go into one function, `MoldReceiver::on_packet` in [mold_udp.hpp](../../../include/le/net/mold_udp.hpp). The first copy of a number wins. So arbitration needs no code of its own.
+All three sources (A, B and the retransmit answers) go into one function, `MoldReceiver::on_packet` in [mold_udp.hpp](../../../engine/include/le/net/mold_udp.hpp). The first copy of a number wins. So arbitration needs no code of its own.
 
 ```
 seq:  1  2  3  4  5  6

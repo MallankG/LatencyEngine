@@ -22,7 +22,7 @@ A client says "cancel order X". The matching engine must find X, check that it s
 +------------------------+------------------------+
 ```
 
-`next_id` and `lookup` are in [matching_engine.hpp](../../../include/le/match/matching_engine.hpp). A lookup takes the low 32 bits as the slot, checks it is in range, reads the order, and compares the full ID and the owner. If anything is different, the answer is `UnknownOrder`.
+`next_id` and `lookup` are in [matching_engine.hpp](../../../engine/include/le/match/matching_engine.hpp). A lookup takes the low 32 bits as the slot, checks it is in range, reads the order, and compares the full ID and the owner. If anything is different, the answer is `UnknownOrder`.
 
 This idea is often called a **generational index**. The counter is the generation.
 
@@ -45,4 +45,4 @@ If IDs must survive a restart into a different memory layout, or be shared by se
 
 ## How to check it
 
-In [test_matching.cpp](../../../tests/test_matching.cpp), see `Matching.AnOldIdDoesNotReachTheOrderNowUsingItsSlot`, `Matching.OnlyTheOwnerMayTouchAnOrder` and `Matching.MadeUpIdsAreRejected`. The fuzz flow also sends some cancels and replaces with the wrong owner (`weird` option) and compares the reject with the reference engine.
+In [test_matching.cpp](../../../engine/tests/test_matching.cpp), see `Matching.AnOldIdDoesNotReachTheOrderNowUsingItsSlot`, `Matching.OnlyTheOwnerMayTouchAnOrder` and `Matching.MadeUpIdsAreRejected`. The fuzz flow also sends some cancels and replaces with the wrong owner (`weird` option) and compares the reject with the reference engine.

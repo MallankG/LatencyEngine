@@ -24,7 +24,7 @@ Everything is in namespace `le`, with `le::itch` and `le::net` inside it. Format
 
 ## Types and memory
 
-- Use the names in [types.hpp](../include/le/common/types.hpp): `Price`, `Qty`, `OrderId`. Never use floating point for a price.
+- Use the names in [types.hpp](../engine/include/le/common/types.hpp): `Price`, `Qty`, `OrderId`. Never use floating point for a price.
 - Widen to 64 bits before you multiply price and quantity.
 - Structs that go through queues, files or sockets are trivially copyable. A `static_assert` fixes their size.
 - Read bytes from the network with `memcpy`. Never cast a pointer to another type and read through it.

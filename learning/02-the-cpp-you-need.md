@@ -54,7 +54,7 @@ auto x = *reinterpret_cast<const uint32_t*>(p);        // WRONG: alignment + ali
 uint32_t x; std::memcpy(&x, p, 4);                     // right, and just as fast
 ```
 
-The compiler turns that `memcpy` into one load instruction. See `load_be` in [codec.hpp](../include/le/itch/codec.hpp).
+The compiler turns that `memcpy` into one load instruction. See `load_be` in [codec.hpp](../engine/include/le/itch/codec.hpp).
 
 **Signed overflow:** `INT_MAX + 1` is undefined. The ladder computes `key - base` in 64 bits so 32-bit prices cannot overflow.
 

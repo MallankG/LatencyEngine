@@ -1,6 +1,6 @@
 # Benchmarks
 
-Everything here was measured. Raw output is in [scripts/numbers](../scripts/numbers). Read [chapter 10](../learning/10-measuring-honestly.md) first if percentiles are new to you.
+Everything here was measured. Raw output is in [scripts/numbers](../engine/scripts/numbers). Read [chapter 10](../learning/10-measuring-honestly.md) first if percentiles are new to you.
 
 ## Conditions
 
@@ -9,7 +9,7 @@ Everything here was measured. Raw output is in [scripts/numbers](../scripts/numb
 | Machine | Cloud virtual machine, 4 vCPUs, Intel Xeon 2.1 GHz, 15 GB RAM |
 | Software | Ubuntu 24.04, gcc 13.3, `-O3 -march=native` |
 | Date | 2026-12-25 |
-| Data | Synthetic and seeded ([order_flow.hpp](../include/le/baseline/order_flow.hpp)), except the Nasdaq section |
+| Data | Synthetic and seeded ([order_flow.hpp](../engine/include/le/baseline/order_flow.hpp)), except the Nasdaq section |
 
 **What this means for the numbers:**
 
@@ -18,7 +18,9 @@ Everything here was measured. Raw output is in [scripts/numbers](../scripts/numb
 - Compare rows within a table. Do not compare these numbers with somebody else's machine.
 - Reading the timer costs about 25 ns, and that is **included** in every percentile.
 
-Repeat it all (about 5 minutes):
+None of this was measured in a browser. The web page runs the same code, but a browser's clock is too coarse to time single orders.
+
+Repeat it all, from the `engine/` folder (about 5 minutes):
 
 ```bash
 ./scripts/bench.sh
@@ -76,7 +78,7 @@ These are runs of version 1. Version 2 was checked again on the first 31.6 milli
 
 The correctness result matters more than the speed: no unreadable message, no order we did not know, no contradiction, and **0 orders left at the end of the day**. After the close every order must be gone, so one missed message would show up here.
 
-To repeat it, download and unpack a file whose name contains `ITCH50`, then:
+To repeat it, download and unpack a file whose name contains `ITCH50`, then, from the `engine/` folder:
 
 ```bash
 ./build/apps/le_itch_replay --file=data/12302019.itch --max-orders=16000000
@@ -105,7 +107,7 @@ A round trip is two hand-overs, so one costs about 420 ns here. That is slow com
 
 ## The whole system
 
-`scripts/demo.sh`: exchange, market maker and random traders at 20,000 orders per second, over real sockets on one machine.
+`engine/scripts/demo.sh`: exchange, market maker and random traders at 20,000 orders per second, over real sockets on one machine.
 
 | Measured | p50 | p99 |
 |---|---|---|

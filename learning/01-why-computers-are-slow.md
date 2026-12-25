@@ -27,9 +27,9 @@ Memory moves in blocks of 64 bytes, called **cache lines** (128 on some ARM chip
 
 That is why the project fixes sizes with `static_assert`:
 
-- `OrderNode` is exactly 32 bytes: two per line ([order_pool.hpp](../include/le/memory/order_pool.hpp))
-- `Level` is 16 bytes: four per line ([side_ladder.hpp](../include/le/book/side_ladder.hpp))
-- `Event` is 64 bytes: one per line ([messages.hpp](../include/le/match/messages.hpp))
+- `OrderNode` is exactly 32 bytes: two per line ([order_pool.hpp](../engine/include/le/memory/order_pool.hpp))
+- `Level` is 16 bytes: four per line ([side_ladder.hpp](../engine/include/le/book/side_ladder.hpp))
+- `Event` is 64 bytes: one per line ([messages.hpp](../engine/include/le/match/messages.hpp))
 
 ## Prefetching: ask early
 
@@ -53,7 +53,7 @@ Your program sees **virtual** addresses. The CPU translates them to real ones in
 - A big random-access table touches many pages, misses the TLB and pays for a translation. **Huge pages** (2 MB) need 512 times fewer entries.
 - When `mmap` gives you memory, no real memory is behind it yet. The first touch of each page traps into the kernel: a **page fault**. We touch all the hot tables at startup, so this never happens while trading.
 
-See `MappedArray` in [mapped_array.hpp](../include/le/memory/mapped_array.hpp).
+See `MappedArray` in [mapped_array.hpp](../engine/include/le/memory/mapped_array.hpp).
 
 ## Labs
 

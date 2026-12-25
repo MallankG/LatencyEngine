@@ -16,7 +16,7 @@ The IO thread must pass commands to the matching thread, and the matching thread
 
 ## Choice
 
-`SpscQueue` in [spsc_queue.hpp](../../../include/le/concurrent/spsc_queue.hpp).
+`SpscQueue` in [spsc_queue.hpp](../../../engine/include/le/concurrent/spsc_queue.hpp).
 
 ```
  producer's cache line        consumer's cache line        slots
@@ -55,4 +55,4 @@ We have exactly one thread on each side, by design ([009](009-single-threaded-ma
 
 ## How to check it
 
-`Spsc.TwoThreadsTinyQueue` and `Spsc.TwoThreadsLargeQueue` in [test_spsc.cpp](../../../tests/test_spsc.cpp) push a long run of items through with two threads, and check that they arrive complete and in order. Run them with `-DLE_SANITIZE=thread`: ThreadSanitizer finds missing acquire/release pairs. Testing on arm64 is valuable, because x86-64 hides some ordering mistakes. `bench_queue` compares this ring with a simpler one that has none of the tricks, and with a mutex.
+`Spsc.TwoThreadsTinyQueue` and `Spsc.TwoThreadsLargeQueue` in [test_spsc.cpp](../../../engine/tests/test_spsc.cpp) push a long run of items through with two threads, and check that they arrive complete and in order. Run them with `-DLE_SANITIZE=thread`: ThreadSanitizer finds missing acquire/release pairs. Testing on arm64 is valuable, because x86-64 hides some ordering mistakes. `bench_queue` compares this ring with a simpler one that has none of the tricks, and with a mutex.

@@ -22,7 +22,7 @@ UDP A/B -> sequence check -> MarketBook -> strategy -> risk check -> TCP send
    +--------------------------------------------------------------------+
 ```
 
-Each turn also reads execution reports from the TCP connection and checks if the feed has gone silent. The code is in [trader.hpp](../../../include/le/trading/trader.hpp).
+Each turn also reads execution reports from the TCP connection and checks if the feed has gone silent. The code is in [trader.hpp](../../../engine/include/le/trading/trader.hpp).
 
 ## Why
 

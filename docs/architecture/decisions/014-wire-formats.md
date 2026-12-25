@@ -16,8 +16,8 @@ Programs must agree on the exact bytes they send. A multi-byte number can be sto
 
 ## Choice
 
-- **Market data: ITCH 5.0.** See [codec.hpp](../../../include/le/itch/codec.hpp). The same parser can then read real Nasdaq files.
-- **Orders: our own little-endian messages** over TCP. See [order_entry.hpp](../../../include/le/net/order_entry.hpp). Each has a fixed size and is copied to and from a struct. The first byte is the type and the second is the size.
+- **Market data: ITCH 5.0.** See [codec.hpp](../../../engine/include/le/itch/codec.hpp). The same parser can then read real Nasdaq files.
+- **Orders: our own little-endian messages** over TCP. See [order_entry.hpp](../../../engine/include/le/net/order_entry.hpp). Each has a fixed size and is copied to and from a struct. The first byte is the type and the second is the size.
 
 | Message | Direction | Type byte | Size |
 |---|---|---|---|
@@ -55,7 +55,7 @@ If outside clients must connect, use a published protocol. If messages change of
 
 ## How to check it
 
-All of these are in [test_itch.cpp](../../../tests/test_itch.cpp):
+All of these are in [test_itch.cpp](../../../engine/tests/test_itch.cpp):
 
 - `Itch.EncodeThenParseGivesTheSameValues`: the round trip.
 - `Itch.EncodersProduceTheDocumentedBytes`: compares with bytes written by hand. Encoding and decoding with the same mistake would pass the first test but not this one.

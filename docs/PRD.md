@@ -24,7 +24,8 @@ This document says **what** the system must do and how we know that it does it. 
 11. [Milestones](#11-milestones)
 12. [Risks](#12-risks)
 13. [Assumptions and limits](#13-assumptions-and-limits)
-14. [Future work](#14-future-work)
+14. [The browser version](#14-the-browser-version)
+15. [Future work](#15-future-work)
 
 ## 1. Problem
 
@@ -215,7 +216,7 @@ These places can allocate memory, call the kernel or take page faults after star
 
 ### 7.1 Order entry
 
-TCP. Fixed-size, little-endian messages. Byte 0 is the type and byte 1 is the size. The exact structs are in [order_entry.hpp](../include/le/net/order_entry.hpp).
+TCP. Fixed-size, little-endian messages. Byte 0 is the type and byte 1 is the size. The exact structs are in [order_entry.hpp](../engine/include/le/net/order_entry.hpp).
 
 | Message | Size | Main fields |
 |---|---|---|
@@ -241,7 +242,7 @@ Rules:
 
 ### 7.2 Market data
 
-[MoldUDP64](../include/le/net/mold_udp.hpp) packets that carry [ITCH 5.0](../include/le/itch/codec.hpp) messages. All numbers are big-endian. A packet is at most 1,400 bytes, so it fits in one normal Ethernet frame.
+[MoldUDP64](../engine/include/le/net/mold_udp.hpp) packets that carry [ITCH 5.0](../engine/include/le/itch/codec.hpp) messages. All numbers are big-endian. A packet is at most 1,400 bytes, so it fits in one normal Ethernet frame.
 
 ```
 | session (10 bytes) | sequence (8) | count (2) | length (2) | message | length (2) | message | ...
@@ -344,7 +345,7 @@ These numbers do not include a network card or a cable. They cannot be compared 
 - [ ] All tests pass with GCC and with Clang.
 - [ ] All tests pass with the address + undefined-behaviour sanitizers, and with the thread sanitizer.
 - [ ] Both fuzzers run for their time limit without a finding.
-- [ ] `scripts/demo.sh` ends with "replay matches the live exchange".
+- [ ] `engine/scripts/demo.sh` ends with "replay matches the live exchange".
 - [ ] BENCHMARKS.md has results for every target, with the conditions. A missed target is written down, not hidden.
 
 The first three are what the CI workflow in `.github/workflows` runs.
@@ -391,10 +392,10 @@ A name like `Matching.*` means all tests in that group.
 | FR-42 | `WholeSystem.*` |
 | FR-43 | `Xdp.*`, `XdpFrame.*`. The first group needs root and is skipped without it |
 | FR-44 | `Recovery.*` |
-| FR-31, NFR-3 | `Journal.ReplayRebuildsTheSameState`, `MatchingState.HashIsRepeatableAndNoticesEveryDifference`, `System.ThreadedStartStop`, `scripts/demo.sh` |
+| FR-31, NFR-3 | `Journal.ReplayRebuildsTheSameState`, `MatchingState.HashIsRepeatableAndNoticesEveryDifference`, `System.ThreadedStartStop`, `engine/scripts/demo.sh` |
 | FR-32 | `Journal.TruncatedFilesAreRefused`, `Journal.EveryCorruptHeaderFieldIsNoticed`, `Journal.NeverOverwritesAnExistingFile` |
 | FR-33 | By hand: `le_itch_gen`, then `le_itch_replay`. "Unreadable", "unknown order" and "inconsistent" must all be 0 |
-| FR-34 | By hand: `le_loadgen`, also part of `scripts/demo.sh` |
+| FR-34 | By hand: `le_loadgen`, also part of `engine/scripts/demo.sh` |
 | NFR-1 | `bench_match`, `bench_itch`, `bench_queue`, and the tables printed by `le_trader`, `le_exchange` and `le_loadgen` |
 | NFR-2 | Compare p99.9 and max in the same tables, pinned and not pinned |
 | NFR-4 | Review of the code, plus counting page faults with `perf stat`. There is no automatic test |
@@ -449,7 +450,19 @@ A name like `Matching.*` means all tests in that group.
 
 We assume a trusted network, a clock that is good enough for time stamps (matching does not depend on it), and one exchange process per set of addresses.
 
-## 14. Future work
+## 14. The browser version
+
+| ID | Requirement | Proved by |
+|---|---|---|
+| WEB-1 | The page needs no server. Everything runs in the visitor's browser | `frontend/vercel.json` allows no other address; the build is only files |
+| WEB-2 | A fixed market gives exactly the same result on Linux and in WebAssembly | `DemoGolden.*` and `frontend/tests/unit/engine.test.ts`, with the same three numbers |
+| WEB-3 | A visitor can trade, lose packets, crash the exchange and run an auction | `DemoSimulator.*` and `frontend/tests/e2e` |
+| WEB-4 | After loss and crashes, the trader's book equals the exchange's book | `DemoSimulator.ManyCrashesWithLoss` |
+| WEB-5 | Made-up data and estimates always say so on the screen | `frontend/tests/e2e` |
+| WEB-6 | It works on a phone, with a keyboard, in light and dark | `frontend/tests/e2e` runs as computer and as phone |
+| WEB-7 | The replay switches between demo data and a past Nasdaq day. It reads Nasdaq's packed files directly, also when only the first part was downloaded | `ItchCut.*` and `frontend/tests/e2e` |
+
+## 15. Future work
 
 | Idea | What it would teach | Size |
 |---|---|---|

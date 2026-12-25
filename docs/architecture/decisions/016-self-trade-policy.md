@@ -17,7 +17,7 @@ A client has a sell order resting at $10.00. The same client now sends a buy at 
 
 ## Choice
 
-When the next resting order belongs to the same owner, matching stops. What is left of the incoming order is cancelled with the reason `SelfTrade`. Trades that already happened stay. The rule is in `match_and_rest` in [matching_engine.hpp](../../../include/le/match/matching_engine.hpp).
+When the next resting order belongs to the same owner, matching stops. What is left of the incoming order is cancelled with the reason `SelfTrade`. Trades that already happened stay. The rule is in `match_and_rest` in [matching_engine.hpp](../../../engine/include/le/match/matching_engine.hpp).
 
 This matters in three other places:
 
@@ -43,4 +43,4 @@ Real market makers often prefer that the old order is cancelled, because the new
 
 ## How to check it
 
-See `Matching.SelfTradeCancelsTheIncomingRemainder`, `Matching.FokCannotCountOnReachingPastItsOwnOrder` and `Matching.AReplaceIntoYourOwnOrderCancelsTheReplacedOne` in [test_matching.cpp](../../../tests/test_matching.cpp). The `MatchingFuzz` tests use only 8 owners, so self-trades happen often. The reference engine has its own separate version of the rule, and all events must match. Fill-or-kill is included in `MatchingFuzz.EveryOrderType`.
+See `Matching.SelfTradeCancelsTheIncomingRemainder`, `Matching.FokCannotCountOnReachingPastItsOwnOrder` and `Matching.AReplaceIntoYourOwnOrderCancelsTheReplacedOne` in [test_matching.cpp](../../../engine/tests/test_matching.cpp). The `MatchingFuzz` tests use only 8 owners, so self-trades happen often. The reference engine has its own separate version of the rule, and all events must match. Fill-or-kill is included in `MatchingFuzz.EveryOrderType`.

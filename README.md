@@ -1,10 +1,12 @@
 # LatencyEngine
 
+![The simulator in a browser: order book, price chart, trades and an order form](docs/images/simulator.png)
+
 A small stock exchange and a trading system, written from scratch in C++20 for low latency.
 
 The exchange takes orders over TCP, matches them, and sends every change out over UDP in Nasdaq's ITCH 5.0 format. The trader listens, rebuilds the order book, decides, checks its risk and answers with new orders. Packets get lost on purpose, and the system repairs itself.
 
-**Contents:** [Why](#why) · [Features](#features) · [Results](#results) · [Quick start](#quick-start) · [Run each part yourself](#run-each-part-yourself) · [How it works](#how-it-works) · [Testing](#testing) · [Where to look](#where-to-look) · [What I learned](#what-i-learned) · [Known limits](#known-limits) · [License](#license)
+**Contents:** [Why](#why) · [Features](#features) · [Results](#results) · [In your browser](#in-your-browser) · [Quick start](#quick-start) · [Run each part yourself](#run-each-part-yourself) · [How it works](#how-it-works) · [Testing](#testing) · [Where to look](#where-to-look) · [What I learned](#what-i-learned) · [Known limits](#known-limits) · [License](#license)
 
 ```mermaid
 flowchart LR
@@ -61,9 +63,29 @@ Measured on a shared 4-vCPU cloud machine. Conditions, tails and failures are in
 
 It also replays a **full real Nasdaq trading day** (268.7 million messages, 8,906 stocks) in 30 to 35 seconds with no errors. See [BENCHMARKS.md](docs/BENCHMARKS.md#real-nasdaq-data).
 
+## In your browser
+
+The same C++ also runs inside a web page, with no server behind it:
+
+- **Simulator:** trade against simulated traders, lose packets, crash the exchange, run an auction.
+- **Nasdaq replay:** plays a market data file message by message. Switch between demo data (a made-up day) and a past Nasdaq day, which you download from Nasdaq and open in the page. Not live.
+- **How it works:** a short tour, and a check that your browser gets exactly the same result as Linux.
+
+You need Node 22 or newer:
+
+```bash
+cd frontend && npm ci && npm run dev
+```
+
+The compiled engine is in the repository. After changing the C++, build it again with `engine/wasm/build.sh` (needs [Emscripten](https://emscripten.org/docs/getting_started/downloads.html)).
+
 ## Quick start
 
-You need Linux with CMake, Ninja and gcc 13 or clang 18.
+You need Linux with CMake, Ninja and gcc 13 or clang 18. **All commands from here on run in the `engine/` folder:**
+
+```bash
+cd engine
+```
 
 ```bash
 cmake -S . -B build -G Ninja && cmake --build build
@@ -146,6 +168,12 @@ After a normal stop with Ctrl-C, check that the journal gives the same state twi
 ./build/apps/le_journal_replay --journal=day.journal
 ```
 
+**Play a real day in the web page.** The tab "Nasdaq replay", then "Past Nasdaq day", opens Nasdaq's `.gz` files as they are, and shows the download command. To play later than 9:45, cut a small file yourself and open that:
+
+```bash
+gunzip -c 12302019.NASDAQ_ITCH50.gz | ./build/apps/le_itch_cut --stocks=AAPL,MSFT --until=11 --out=small.itch
+```
+
 **Build books from a market data file.** Make one, or use a real [Nasdaq sample](https://emi.nasdaq.com/ITCH/):
 
 ```bash
@@ -174,11 +202,11 @@ What makes it fast:
 | Threads that never sleep | Waking up a thread costs microseconds |
 | Asking for memory early (prefetching) in the feed handler | It is already in the cache when needed |
 
-Each choice has a page with the other options, the costs, and when it would be wrong: [29 decision records](docs/architecture/README.md#index-of-decisions).
+Each choice has a page with the other options, the costs, and when it would be wrong: [30 decision records](docs/architecture/README.md#index-of-decisions).
 
 ## Testing
 
-266 tests pass with GCC, with Clang, and under the memory checkers (ASan, UBSan) and the thread checker (TSan).
+278 C++ tests pass with GCC, with Clang, and under the memory checkers (ASan, UBSan) and the thread checker (TSan).
 
 | Kind | What it does |
 |---|---|
@@ -186,6 +214,7 @@ Each choice has a page with the other options, the costs, and when it would be w
 | Fuzzing | Random and damaged bytes go into the parsers and the engine |
 | Whole system | Icebergs, auctions, lost packets and a crash together. All books must agree, and no share or dollar may appear or vanish |
 | Real data | A full Nasdaq day must end with no errors and no orders left over |
+| Web page | A fixed market must give the same result on Linux and in WebAssembly. A real browser clicks through every tab, as a computer and as a phone |
 
 Run everything with all checkers. This takes several minutes:
 
@@ -199,31 +228,40 @@ Repeat the benchmarks:
 ./scripts/bench.sh
 ```
 
+Test the web page, from the `frontend/` folder:
+
+```bash
+npm test && npx playwright install chromium && npm run e2e
+```
+
 ## Where to look
 
 | Folder | What is in it |
 |---|---|
-| [learning/](learning/README.md) | **Start here to understand the project.** 14 chapters, exercises, [interview questions](learning/interview.md), and a plan to rebuild it yourself |
+| [learning/](learning/README.md) | **Start here to understand the project.** 15 chapters, exercises, [interview questions](learning/interview.md), and a plan to rebuild it yourself |
 | [docs/PRD.md](docs/PRD.md) | Requirements, failure cases, and which test proves each requirement |
-| [docs/architecture/](docs/architecture/README.md) | How it fits together, and 29 decision records with the options and tradeoffs |
+| [docs/architecture/](docs/architecture/README.md) | How it fits together, and 30 decision records with the options and tradeoffs |
 | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) | Numbers, and what did not work |
-| `include/le/` | The code. Header-only |
-| `labs/` | 7 tiny programs, each showing one hardware effect |
-| `tests/`, `fuzz/`, `bench/`, `apps/` | Tests, fuzzers, benchmarks, programs |
+| `engine/include/le/` | The C++ code. Header-only |
+| `engine/labs/` | 7 tiny programs, each showing one hardware effect |
+| `engine/tests/`, `fuzz/`, `bench/`, `apps/` | Tests, fuzzers, benchmarks, programs |
+| `engine/wasm/` | What the web page can call, and how it is compiled |
+| `frontend/` | The web page: React and TypeScript |
 
 ## Ideas worth reading in the code
 
-- [side_ladder.hpp](include/le/book/side_ladder.hpp): a price is an array index, and two bit scans find the best one.
-- [spsc_queue.hpp](include/le/concurrent/spsc_queue.hpp): a queue between two threads without a lock, in about 60 lines.
-- [id_map.hpp](include/le/memory/id_map.hpp): a hash map that deletes without leaving marks behind.
-- [matching_engine.hpp](include/le/match/matching_engine.hpp): order ids that contain their own memory slot, so no lookup is needed.
-- [test_matching_fuzz.cpp](tests/test_matching_fuzz.cpp): the fast engine and a simple one must agree on every event.
+- [side_ladder.hpp](engine/include/le/book/side_ladder.hpp): a price is an array index, and two bit scans find the best one.
+- [spsc_queue.hpp](engine/include/le/concurrent/spsc_queue.hpp): a queue between two threads without a lock, in about 60 lines.
+- [id_map.hpp](engine/include/le/memory/id_map.hpp): a hash map that deletes without leaving marks behind.
+- [matching_engine.hpp](engine/include/le/match/matching_engine.hpp): order ids that contain their own memory slot, so no lookup is needed.
+- [test_matching_fuzz.cpp](engine/tests/test_matching_fuzz.cpp): the fast engine and a simple one must agree on every event.
 
 ## What I learned
 
 - Cache misses cost more than instructions. Changing the memory layout helped more than clever code.
 - Measure before believing. My first prefetching idea sounded right and did nothing.
 - After the code is fast, the kernel's network stack is most of the delay.
+- Code that reads no clock and no random numbers runs the same everywhere, even in a browser.
 - A simple second version is the best test for a complicated first one.
 
 ## Known limits

@@ -19,7 +19,7 @@ A packet normally goes from the network card, through the Linux kernel, to our p
 
 ## Choice
 
-Kernel sockets: non-blocking UDP and TCP, with `TCP_NODELAY` on order connections. See [socket.hpp](../../../include/le/net/socket.hpp). `TCP_NODELAY` turns off Nagle's algorithm, which would hold back small messages to join them together. We also ask for `SO_BUSY_POLL`, which lets the kernel check the network card directly instead of waiting for an interrupt. It is only a hint: it often needs extra rights, and it does nothing on loopback.
+Kernel sockets: non-blocking UDP and TCP, with `TCP_NODELAY` on order connections. See [socket.hpp](../../../engine/include/le/net/socket.hpp). `TCP_NODELAY` turns off Nagle's algorithm, which would hold back small messages to join them together. We also ask for `SO_BUSY_POLL`, which lets the kernel check the network card directly instead of waiting for an interrupt. It is only a hint: it often needs extra rights, and it does nothing on loopback.
 
 ## Why
 

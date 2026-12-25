@@ -1,6 +1,6 @@
 # 4. The order book
 
-Code: [side_ladder.hpp](../include/le/book/side_ladder.hpp). This is the most important data structure in the project.
+Code: [side_ladder.hpp](../engine/include/le/book/side_ladder.hpp). This is the most important data structure in the project.
 
 ## What it must do
 
@@ -12,7 +12,7 @@ Code: [side_ladder.hpp](../include/le/book/side_ladder.hpp). This is the most im
 
 ## The textbook answer, and its problem
 
-`std::map<Price, std::list<Order>>`. It is correct, and we use it as our reference ([reference_engine.hpp](../include/le/baseline/reference_engine.hpp)). But each new price allocates memory, and each lookup follows pointers.
+`std::map<Price, std::list<Order>>`. It is correct, and we use it as our reference ([reference_engine.hpp](../engine/include/le/baseline/reference_engine.hpp)). But each new price allocates memory, and each lookup follows pointers.
 
 ## Idea 1: use the price as an array index
 

@@ -3,7 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 
-#if !defined(__linux__)
+// __EMSCRIPTEN__: the browser demo. Only the parts without sockets and threads.
+#if !defined(__linux__) && !defined(__EMSCRIPTEN__)
 #error "LatencyEngine targets Linux. On macOS or Windows use the Dockerfile (see README)."
 #endif
 

@@ -15,7 +15,7 @@
 
 ## Choice
 
-`MappedArray` in [mapped_array.hpp](../../../include/le/memory/mapped_array.hpp) asks the kernel for zeroed memory with `mmap`. It has two modes.
+`MappedArray` in [mapped_array.hpp](../../../engine/include/le/memory/mapped_array.hpp) asks the kernel for zeroed memory with `mmap`. It has two modes.
 
 | Mode | What it does | Used for |
 |---|---|---|
@@ -47,5 +47,5 @@ When the number of orders is unknown and refusing is not acceptable. When memory
 - Run a workload twice in one process and compare the tail of the first and second pass. The first pass pays for the lazy pages.
 - `perf stat -e page-faults,dTLB-load-misses` counts both effects.
 - `grep AnonHugePages /proc/<pid>/smaps` shows if you really got huge pages.
-- `OrderPool.RandomUseNeverSharesASlot` in [test_memory.cpp](../../../tests/test_memory.cpp) checks that a slot has one owner at a time.
+- `OrderPool.RandomUseNeverSharesASlot` in [test_memory.cpp](../../../engine/tests/test_memory.cpp) checks that a slot has one owner at a time.
 - The differential tests run 200,000 to 300,000 commands through one pool and compare the count of live orders, so a leaked slot is caught.

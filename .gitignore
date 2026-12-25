@@ -6,3 +6,7 @@ data/
 perf.data*
 accounts.txt
 *.itch
+node_modules/
+dist/
+test-results/
+playwright-report/

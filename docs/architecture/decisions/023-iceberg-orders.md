@@ -25,7 +25,7 @@ Three questions follow. Where does the hidden size live, without slowing down pl
 
 A new limit order with `0 < display < qty` is an iceberg. `display >= qty` is a plain order. `display` with any other order type is refused with `BadDisplay`.
 
-One byte in the node (`iceberg`) says whether the second array `hidden_` in [matching_engine.hpp](../../../include/le/match/matching_engine.hpp) has something to say about this slot.
+One byte in the node (`iceberg`) says whether the second array `hidden_` in [matching_engine.hpp](../../../engine/include/le/match/matching_engine.hpp) has something to say about this slot.
 
 | Moment | What happens |
 |---|---|
@@ -62,7 +62,7 @@ If most orders were icebergs, the second array would no longer be cold, and a bi
 
 ## How to check it
 
-- The rules are tests in [test_matching.cpp](../../../tests/test_matching.cpp), from `Matching.AnIcebergShowsOnlyItsTip` to `Matching.ASlotUsedByAnIcebergIsCleanForTheNextOrder`.
+- The rules are tests in [test_matching.cpp](../../../engine/tests/test_matching.cpp), from `Matching.AnIcebergShowsOnlyItsTip` to `Matching.ASlotUsedByAnIcebergIsCleanForTheNextOrder`.
 - `MatchingFuzz.Icebergs` compares every event with the reference engine. For fill-or-kill the reference plays the match on a copy of the level, so it does not share the counting trick.
 - `MarketBook.RebuildsTheVisibleBookWithIcebergsAndAuctions` checks that the public feed gives exactly the visible book.
 - Run `bench_match` before and after: its flow has no icebergs, so its numbers should hardly change.

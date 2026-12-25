@@ -24,7 +24,7 @@ ITCH has a message `U` (replace: old ID, new ID, new size, new price). It also h
 
 ## Choice
 
-`on_replace` in [matching_engine.hpp](../../../include/le/match/matching_engine.hpp):
+`on_replace` in [matching_engine.hpp](../../../engine/include/le/match/matching_engine.hpp):
 
 | Change | Event | Order ID | Queue place | Market data |
 |---|---|---|---|---|
@@ -39,7 +39,7 @@ An incoming order is never shown before it rests. The public sees the resting or
 
 ## Why
 
-The events describe exactly what the engine did, in order. The publisher (`encode_event` in [itch_encode.hpp](../../../include/le/exchange/itch_encode.hpp)) turns each into zero or one message ([auctions](024-auctions.md) need two) and keeps no memory of earlier events. A receiver that applies the messages one by one always has a correct book.
+The events describe exactly what the engine did, in order. The publisher (`encode_event` in [itch_encode.hpp](../../../engine/include/le/exchange/itch_encode.hpp)) turns each into zero or one message ([auctions](024-auctions.md) need two) and keeps no memory of earlier events. A receiver that applies the messages one by one always has a correct book.
 
 ## What it costs us
 
@@ -54,4 +54,4 @@ If bandwidth is tight, or receivers want to follow one order through its changes
 ## How to check it
 
 - `MatchingFuzz` compares `Reduced` and `Replaced` with the reference engine, including replaces that cross.
-- `MarketBook.RebuildsTheEnginesBookFromItsFeed` in [test_market_book.cpp](../../../tests/test_market_book.cpp) builds a book from the published messages and compares it with the engine's own book, order by order, many times during the run.
+- `MarketBook.RebuildsTheEnginesBookFromItsFeed` in [test_market_book.cpp](../../../engine/tests/test_market_book.cpp) builds a book from the published messages and compares it with the engine's own book, order by order, many times during the run.
