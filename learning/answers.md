@@ -60,6 +60,7 @@ Try first. Then check.
 3. To the sanitizer the whole pool is one valid block. It does not know about our slots.
 
 **12. Icebergs and auctions**
+Exercise 1: at $5.01, 300 shares are wanted and 400 are offered, so 300 trade. At $5.02 it is also 300. At $5.00 and $4.99 only 100 are offered. The tie rules decide between $5.01 and $5.02.
 1. Its next part joins the back of the queue. Hiding has a price: you lose your place.
 2. Trading continuously at a moment when many orders wait on both sides gives a wild first price. One auction price uses all of them at once.
 3. Buyers who would have paid more, and sellers who would have taken less. Everybody trades at the same price.
