@@ -49,6 +49,10 @@ jobs:
           -DLE_NATIVE=OFF -DLE_WERROR=ON "-DLE_SANITIZE=${{ matrix.sanitize }}"
       - run: cmake --build build
       - run: ctest --test-dir build --output-on-failure
+      - name: Use the library from another project
+        run: >
+          cmake -S tests/consumer -B build-consumer -G Ninja -DLE_NATIVE=OFF -DLE_WERROR=ON
+          && cmake --build build-consumer && ./build-consumer/consumer
 
   fuzz:
     runs-on: ubuntu-24.04

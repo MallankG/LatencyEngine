@@ -1,0 +1,11 @@
+# Another project that uses the library. Checks that it gets the headers only.
+cmake_minimum_required(VERSION 3.22)
+project(Consumer LANGUAGES CXX)
+add_subdirectory(../.. le)
+foreach(program le_exchange le_tests bench_match)
+  if(TARGET ${program})
+    message(FATAL_ERROR "${program} should not be built for a project that only uses the library")
+  endif()
+endforeach()
+add_executable(consumer main.cpp)
+target_link_libraries(consumer PRIVATE le)

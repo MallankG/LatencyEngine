@@ -4,11 +4,19 @@ if(POLICY CMP0135)
 endif()
 project(LatencyEngine VERSION 1.0 LANGUAGES CXX)
 
+if(PROJECT_IS_TOP_LEVEL)
+  set(LE_IS_PART OFF)
+else()
+  set(LE_IS_PART ON)
+endif()
+
 if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
 endif()
 option(LE_NATIVE "Tune for this exact CPU (-march=native)" ON)
 option(LE_WERROR "Treat warnings as errors" OFF)
+# Another project that pulls this one in wants the headers, not our programs.
+option(LE_LIBRARY_ONLY "Only the library: no programs, benchmarks, labs or tests" ${LE_IS_PART})
 option(LE_FUZZ "Build libFuzzer targets (clang only)" OFF)
 set(LE_SANITIZE "" CACHE STRING "address,undefined or thread")
 
@@ -22,6 +30,7 @@ find_package(Threads REQUIRED)
 add_library(le INTERFACE)
 target_include_directories(le INTERFACE include)
 target_link_libraries(le INTERFACE Threads::Threads)
+target_compile_features(le INTERFACE cxx_std_20)
 target_compile_options(le INTERFACE -Wall -Wextra -Wpedantic -Wshadow -Wconversion)
 if(LE_WERROR)
   target_compile_options(le INTERFACE -Werror)
@@ -32,6 +41,10 @@ endif()
 if(LE_SANITIZE)
   target_compile_options(le INTERFACE -fsanitize=${LE_SANITIZE} -fno-omit-frame-pointer -g)
   target_link_options(le INTERFACE -fsanitize=${LE_SANITIZE})
+endif()
+
+if(LE_LIBRARY_ONLY)
+  return()
 endif()
 
 # Each .cpp in these folders becomes one program with the same name.

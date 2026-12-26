@@ -126,6 +126,76 @@ TEST(Itch, Replace) {
     EXPECT_EQ(r.qty, kQtyValue);
     EXPECT_EQ(r.price, kPriceValue);
 }
+struct TradeRecorder : Recorder {  // also asks for the full details of each trade
+    std::uint64_t match_no = 0, cross_qty = 0;
+    bool printable = false;
+    void on_execute_at(OrderId i, Qty q, Price p, bool pr, std::uint64_t m, std::uint64_t t) {
+        what += "execute_at", id = i, qty = q, price = p, printable = pr, match_no = m, ts = t;
+    }
+    void on_trade(SymbolId s, Side d, Qty q, Price p, std::uint64_t m, std::uint64_t t) {
+        what += "trade", sym = s, side = d, qty = q, price = p, match_no = m, ts = t;
+    }
+    void on_cross(SymbolId s, std::uint64_t q, Price p, char c, std::uint64_t m, std::uint64_t t) {
+        what += "cross", sym = s, cross_qty = q, price = p, code = c, match_no = m, ts = t;
+    }
+};
+static_assert(itch::WantsExecuteAt<TradeRecorder> && !itch::WantsExecuteAt<Recorder>);
+static_assert(itch::WantsTrade<TradeRecorder> && !itch::WantsTrade<Recorder>);
+static_assert(itch::WantsCross<TradeRecorder> && !itch::WantsCross<Recorder>);
+
+TEST(Itch, FullTradeDetailsForHandlersThatAsk) {
+    const Bytes match = {0, 0, 0, 0, 0, 0, 1, 2};
+    const auto full = [](const Bytes& b, ParseResult want = ParseResult::Ok) {
+        TradeRecorder r;
+        EXPECT_EQ(itch::parse(b.data(), b.size(), r), want);
+        return r;
+    };
+    for (const char printable : {'Y', 'N'}) {
+        const TradeRecorder r =
+            full(header('C') + kId + kQty + match + text(std::string(1, printable)) + kPrice);
+        EXPECT_EQ(r.what, "execute_at");  // instead of "execute", not as well
+        EXPECT_EQ(r.id, kIdValue);
+        EXPECT_EQ(r.qty, kQtyValue);
+        EXPECT_EQ(r.price, kPriceValue);
+        EXPECT_EQ(r.printable, printable == 'Y');
+        EXPECT_EQ(r.match_no, 0x0102U);
+        EXPECT_EQ(r.ts, kTs);
+    }
+    const auto hidden = [&](char side, const Bytes& price) {
+        return header('P') + kId + text(std::string(1, side)) + kQty + text("AAPL    ") + price +
+               match;
+    };
+    for (const char side : {'B', 'S'}) {
+        const TradeRecorder r = full(hidden(side, kPrice));
+        EXPECT_EQ(r.what, "trade");
+        EXPECT_EQ(r.sym, 0x0102);
+        EXPECT_EQ(r.side, side == 'B' ? Side::Buy : Side::Sell);
+        EXPECT_EQ(r.qty, kQtyValue);
+        EXPECT_EQ(r.price, kPriceValue);
+        EXPECT_EQ(r.match_no, 0x0102U);
+        EXPECT_EQ(r.ts, kTs);
+    }
+    const Bytes big = {0, 0, 0, 1, 0, 0, 0, 0};  // more shares than fit in 32 bits
+    const TradeRecorder q =
+        full(header('Q') + big + text("AAPL    ") + kPrice + match + text("O"));
+    EXPECT_EQ(q.what, "cross");
+    EXPECT_EQ(q.sym, 0x0102);
+    EXPECT_EQ(q.cross_qty, 1ULL << 32);
+    EXPECT_EQ(q.price, kPriceValue);
+    EXPECT_EQ(q.code, 'O');
+    EXPECT_EQ(q.match_no, 0x0102U);
+
+    const Bytes negative = {0x80, 0, 0, 0};
+    for (const Bytes& bad : {hidden('?', kPrice), hidden('B', negative),
+                             header('C') + kId + kQty + match + text("Y") + negative,
+                             header('Q') + big + text("AAPL    ") + negative + match + text("O")})
+        EXPECT_EQ(full(bad, ParseResult::BadField).what, "");
+    // The other messages reach such a handler as before.
+    EXPECT_EQ(full(header('E') + kId + kQty + match).what, "execute");
+    // A handler that does not ask never hears about them.
+    EXPECT_EQ(decode(hidden('B', kPrice)).what, "");
+    EXPECT_EQ(decode(header('Q') + big + text("AAPL    ") + kPrice + match + text("O")).what, "");
+}
 TEST(Itch, SystemEventAndDirectory) {
     const Recorder s = decode(header('S') + text("Q"));
     EXPECT_EQ(s.what, "system");
