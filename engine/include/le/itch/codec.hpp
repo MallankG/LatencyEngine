@@ -78,11 +78,34 @@ enum class ParseResult : std::uint8_t { Ok, UnknownType, BadLength, BadField };
 //                                                       // 'H' halted, 'P' paused
 //   on_directory(SymbolId, const char* stock8)          // space padded, 8 bytes
 //   on_add(SymbolId, OrderId, Side, Qty, Price, u64 ts)
-//   on_execute(OrderId, Qty, u64 ts)                    // 'E' and 'C'
+//   on_execute(OrderId, Qty, u64 ts)                    // 'E', and 'C' (see below)
 //   on_cancel(OrderId, Qty, u64 ts)                     // 'X'
 //   on_delete(OrderId, u64 ts)
 //   on_replace(OrderId old_id, OrderId new_id, Qty, Price, u64 ts)
+// Handler may also provide any of these. Without them nothing changes and
+// nothing is paid: the check happens while compiling.
+//   on_execute_at(OrderId, Qty, Price, bool printable, u64 match_no, u64 ts)
+//       'C': traded at another price than the order's own. Called INSTEAD of
+//       on_execute. printable false: a cross message already counts these shares.
+//   on_trade(SymbolId, Side, Qty, Price, u64 match_no, u64 ts)
+//       'P': traded against a hidden order. The visible book does not change.
+//   on_cross(SymbolId, u64 qty, Price, char cross_type, u64 match_no, u64 ts)
+//       'Q': total of one auction. qty may be 0. cross_type 'O' opening,
+//       'C' closing, 'H' reopening after a halt.
 // Other valid types are checked for length and skipped.
+template <class H>
+concept WantsExecuteAt = requires(H& h, OrderId id, Qty q, Price p, bool b, std::uint64_t u) {
+    h.on_execute_at(id, q, p, b, u, u);
+};
+template <class H>
+concept WantsTrade = requires(H& h, SymbolId s, Side side, Qty q, Price p, std::uint64_t u) {
+    h.on_trade(s, side, q, p, u, u);
+};
+template <class H>
+concept WantsCross = requires(H& h, SymbolId s, std::uint64_t u, Price p, char c) {
+    h.on_cross(s, u, p, c, u, u);
+};
+
 template <class Handler>
 LE_INLINE ParseResult parse(const std::uint8_t* p, std::size_t len, Handler& h) {
     if (LE_UNLIKELY(len == 0)) return ParseResult::BadLength;
@@ -104,9 +127,40 @@ LE_INLINE ParseResult parse(const std::uint8_t* p, std::size_t len, Handler& h) 
                      qty, static_cast<Price>(price), ts);
             break;
         }
-        case 'E':
         case 'C':
+            if constexpr (WantsExecuteAt<Handler>) {
+                const auto price = load_be<std::uint32_t>(p + 32);
+                if (LE_UNLIKELY(price > static_cast<std::uint32_t>(kMaxPrice)))
+                    return ParseResult::BadField;
+                h.on_execute_at(load_be<std::uint64_t>(p + 11), load_be<std::uint32_t>(p + 19),
+                                static_cast<Price>(price), p[31] != 'N',
+                                load_be<std::uint64_t>(p + 23), ts);
+                break;
+            }
+            [[fallthrough]];
+        case 'E':
             h.on_execute(load_be<std::uint64_t>(p + 11), load_be<std::uint32_t>(p + 19), ts);
+            break;
+        case 'P':
+            if constexpr (WantsTrade<Handler>) {
+                const std::uint8_t s = p[19];
+                const auto price = load_be<std::uint32_t>(p + 32);
+                if (LE_UNLIKELY((s != 'B' && s != 'S') ||
+                                price > static_cast<std::uint32_t>(kMaxPrice)))
+                    return ParseResult::BadField;
+                h.on_trade(locate, s == 'B' ? Side::Buy : Side::Sell,
+                           load_be<std::uint32_t>(p + 20), static_cast<Price>(price),
+                           load_be<std::uint64_t>(p + 36), ts);
+            }
+            break;
+        case 'Q':
+            if constexpr (WantsCross<Handler>) {
+                const auto price = load_be<std::uint32_t>(p + 27);
+                if (LE_UNLIKELY(price > static_cast<std::uint32_t>(kMaxPrice)))
+                    return ParseResult::BadField;
+                h.on_cross(locate, load_be<std::uint64_t>(p + 11), static_cast<Price>(price),
+                           static_cast<char>(p[39]), load_be<std::uint64_t>(p + 31), ts);
+            }
             break;
         case 'X':
             h.on_cancel(load_be<std::uint64_t>(p + 11), load_be<std::uint32_t>(p + 19), ts);

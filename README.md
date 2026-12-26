@@ -183,6 +183,17 @@ gunzip -c 12302019.NASDAQ_ITCH50.gz | ./build/apps/le_itch_cut --stocks=AAPL,MSF
 ./build/apps/le_itch_replay --file=synthetic.itch
 ```
 
+**Use the library in another project.** Then only the headers come along: no programs, benchmarks or tests get built (`LE_LIBRARY_ONLY` changes that).
+
+```cmake
+include(FetchContent)
+FetchContent_Declare(latencyengine
+  GIT_REPOSITORY https://github.com/MallankG/LatencyEngine SOURCE_SUBDIR engine
+  GIT_TAG <commit>)
+FetchContent_MakeAvailable(latencyengine)
+target_link_libraries(my_program PRIVATE le)
+```
+
 ## How it works
 
 What happens to one order:
@@ -206,7 +217,7 @@ Each choice has a page with the other options, the costs, and when it would be w
 
 ## Testing
 
-278 C++ tests pass with GCC, with Clang, and under the memory checkers (ASan, UBSan) and the thread checker (TSan).
+279 C++ tests pass with GCC, with Clang, and under the memory checkers (ASan, UBSan) and the thread checker (TSan).
 
 | Kind | What it does |
 |---|---|
