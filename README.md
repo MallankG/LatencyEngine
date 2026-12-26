@@ -202,7 +202,7 @@ What makes it fast:
 | Threads that never sleep | Waking up a thread costs microseconds |
 | Asking for memory early (prefetching) in the feed handler | It is already in the cache when needed |
 
-Each choice has a page with the other options, the costs, and when it would be wrong: [30 decision records](docs/architecture/README.md#index-of-decisions).
+Each choice has a page with the other options, the costs, and when it would be wrong: [31 decision records](docs/architecture/README.md#index-of-decisions).
 
 ## Testing
 
@@ -240,7 +240,7 @@ npm test && npx playwright install chromium && npm run e2e
 |---|---|
 | [learning/](learning/README.md) | **Start here to understand the project.** 15 chapters, exercises, [interview questions](learning/interview.md), and a plan to rebuild it yourself |
 | [docs/PRD.md](docs/PRD.md) | Requirements, failure cases, and which test proves each requirement |
-| [docs/architecture/](docs/architecture/README.md) | How it fits together, and 30 decision records with the options and tradeoffs |
+| [docs/architecture/](docs/architecture/README.md) | How it fits together, and 31 decision records with the options and tradeoffs |
 | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) | Numbers, and what did not work |
 | `engine/include/le/` | The C++ code. Header-only |
 | `engine/labs/` | 7 tiny programs, each showing one hardware effect |
