@@ -3,25 +3,26 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* Blue buys, red sells, amber is you. No other colour carries a meaning,
-   except green for "repaired and fine". */
+/* A data book, the sister volume of QuantBench: one cover colour on top, ink on
+   plain paper below. There, colour only ever means something: blue buys, red sells,
+   amber is you, green is repaired and fine. See frontend/DESIGN.md. */
 :root {
-  --radius: 0.6rem;
-  --background: #edf0f7;
-  --foreground: #131a2b;
+  --radius: 0.1875rem;
+  --background: #f0f1ec;
+  --foreground: #1a1c16;
   --card: #ffffff;
-  --card-foreground: #131a2b;
+  --card-foreground: #1a1c16;
   --primary: #ffb726;
   --primary-foreground: #1c1300;
-  --secondary: #e3e8f2;
-  --secondary-foreground: #131a2b;
-  --muted: #e3e8f2;
-  --muted-foreground: #55607a;
-  --accent: #dde4f1;
-  --accent-foreground: #131a2b;
+  --secondary: #e5e7de;
+  --secondary-foreground: #1a1c16;
+  --muted: #e5e7de;
+  --muted-foreground: #585b4f;
+  --accent: #e9ebe2;
+  --accent-foreground: #1a1c16;
   --destructive: #c22f33;
-  --border: #d3daE8;
-  --input: #8a95ad;
+  --border: #d2d5c9;
+  --input: #858977;
   --ring: #1b64be;
   --buy: #257de0;
   --sell: #e0453f;
@@ -29,23 +30,27 @@
   --sell-text: #b92f31;
   --you: #8a5300;
   --good: #0f7a50;
+  --cover: #3f4a14;
+  --cover-ink: #ffffff;
+  --cover-soft: #dbe2b9;
+  --cover-line: #6b773a;
 }
 .dark {
-  --background: #0b0f1a;
-  --foreground: #e8ecf5;
-  --card: #121827;
-  --card-foreground: #e8ecf5;
+  --background: #0f100d;
+  --foreground: #ebede4;
+  --card: #181915;
+  --card-foreground: #ebede4;
   --primary: #ffb726;
   --primary-foreground: #1c1300;
-  --secondary: #1f2839;
-  --secondary-foreground: #e8ecf5;
-  --muted: #1c2436;
-  --muted-foreground: #9aa6bf;
-  --accent: #263147;
-  --accent-foreground: #e8ecf5;
+  --secondary: #2a2c24;
+  --secondary-foreground: #ebede4;
+  --muted: #24261f;
+  --muted-foreground: #a5a998;
+  --accent: #2d3027;
+  --accent-foreground: #ebede4;
   --destructive: #ff6b5e;
-  --border: #232c41;
-  --input: #4c5975;
+  --border: #32352b;
+  --input: #707463;
   --ring: #7db5ff;
   --buy: #3b8eea;
   --sell: #ec5f57;
@@ -53,12 +58,33 @@
   --sell-text: #ff958c;
   --you: #ffb726;
   --good: #45d197;
+  --cover: #333d0f;
+  --cover-ink: #fbfcf4;
+  --cover-soft: #cfd8a8;
+  --cover-line: #5d692f;
+}
+/* On the cover, ink turns into white. Everything drawn there follows by itself. */
+.cover {
+  --background: var(--cover);
+  --foreground: var(--cover-ink);
+  --muted-foreground: var(--cover-soft);
+  --secondary: var(--cover-line);
+  --secondary-foreground: var(--cover-ink);
+  --accent: var(--cover-line);
+  --accent-foreground: var(--cover-ink);
+  --border: var(--cover-line);
+  --input: var(--cover-soft);
+  --ring: var(--cover-ink);
+  --buy-text: #c3dbff;
+  --sell-text: #ffcdc8;
+  background: var(--cover);
+  color: var(--cover-ink);
 }
 @theme inline {
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
+  --radius-sm: 2px;
+  --radius-md: var(--radius);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  --radius-xl: calc(var(--radius) + 1px);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -81,7 +107,7 @@
   --color-sell-text: var(--sell-text);
   --color-you: var(--you);
   --color-good: var(--good);
-  --font-sans: 'Geist Variable', system-ui, sans-serif;
+  --font-sans: 'Archivo Variable', system-ui, sans-serif;
   --animate-rise: rise 0.9s ease-out;
   --animate-drop: drop 0.9s ease-out;
   --animate-pop: pop 0.35s ease-out;
@@ -93,23 +119,38 @@
 @utility num {
   font-variant-numeric: tabular-nums;
 }
+/* One family in three widths: narrow for tables and labels, normal for reading,
+   wide for names. */
+@utility narrow {
+  font-stretch: 88%;
+}
+@utility broad {
+  font-stretch: 112%;
+}
+/* Panels lie side by side like the fields of one sheet. The line around each is a
+   shadow, so two neighbours share it. */
+@utility field {
+  box-shadow: 0 0 0 1px var(--border);
+}
 
 @layer base {
   * { @apply border-border outline-ring/50; }
   html { color-scheme: light; }
   html.dark { color-scheme: dark; }
   body { @apply bg-background text-foreground font-sans antialiased; }
-  h1, h2, h3 { letter-spacing: -0.02em; }
+  ::selection { background: var(--primary); color: var(--primary-foreground); }
+  h1, h2, h3 { letter-spacing: -0.012em; text-wrap: balance; }
+  table, dl { font-variant-numeric: tabular-nums; }
   button:not(:disabled), select, summary { cursor: pointer; }
-  a:focus-visible, svg:focus-visible, [tabindex]:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
+  a:focus-visible, svg:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 }
 @layer components {
-  .facts > div { @apply flex items-baseline justify-between gap-4 border-t py-1.5 text-sm; }
+  .facts > div { @apply flex items-baseline justify-between gap-4 border-t py-1 text-sm; }
   .facts dt { @apply text-muted-foreground; }
   .facts dd { @apply num text-right font-semibold; }
 
   /* The chart is one SVG. */
-  .plot text { font-size: 12px; fill: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+  .plot text { font-size: 12px; font-stretch: 88%; fill: var(--muted-foreground); font-variant-numeric: tabular-nums; }
   .plot .grid-line { stroke: var(--border); }
   .plot .rise line, .plot .rise .body { stroke: var(--buy); stroke-width: 1.5; }
   .plot .rise .body { fill: var(--card); }
@@ -124,16 +165,17 @@
   .plot .cross-text { fill: var(--foreground); }
   .plot .own line { stroke: var(--primary); stroke-width: 1.5; stroke-dasharray: 6 3; }
   .plot .own rect { fill: var(--primary); }
+  .plot .own .grip { fill: var(--primary-foreground); }
   .plot .own text { fill: var(--primary-foreground); font-weight: 650; }
   .plot .own { cursor: ns-resize; touch-action: none; }
 
   .time input { appearance: none; background: none; @apply block h-9 w-full cursor-pointer; }
-  .time input::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--primary) var(--at), var(--muted) var(--at)); }
-  .time input::-moz-range-track { height: 6px; border-radius: 3px; background: var(--muted); }
-  .time input::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--primary); }
-  .time input::-webkit-slider-thumb { appearance: none; width: 20px; height: 20px; margin-top: -7px; border-radius: 50%; background: var(--background); border: 2px solid var(--primary); }
-  .time input::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: var(--background); border: 2px solid var(--primary); }
-  .time input:focus-visible { outline: 3px solid var(--ring); border-radius: 6px; }
+  .time input::-webkit-slider-runnable-track { height: 3px; background: linear-gradient(to right, var(--foreground) var(--at), var(--input) var(--at)); }
+  .time input::-moz-range-track { height: 3px; background: var(--input); }
+  .time input::-moz-range-progress { height: 3px; background: var(--foreground); }
+  .time input::-webkit-slider-thumb { appearance: none; width: 12px; height: 20px; margin-top: -8.5px; border-radius: 2px; background: var(--foreground); border: 2px solid var(--card); box-shadow: 0 0 0 1px var(--foreground); }
+  .time input::-moz-range-thumb { width: 8px; height: 16px; border-radius: 2px; background: var(--foreground); border: 2px solid var(--card); box-shadow: 0 0 0 1px var(--foreground); }
+  .time input:focus-visible { outline: 2px solid var(--ring); }
 }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
@@ -143,12 +185,12 @@
 .tour { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; overflow: hidden; background: none; color: var(--foreground); }
 .tour::backdrop { background: none; }
 .tour-hole, .tour-card { position: fixed; transition: left 0.3s ease, top 0.3s ease, width 0.3s ease, height 0.3s ease; }
-.tour-hole { border-radius: calc(var(--radius) + 8px); outline: 2px solid var(--primary); box-shadow: 0 0 0 200vmax rgb(4 7 14 / 0.72); }
-.tour-card { width: min(380px, calc(100vw - 24px)); padding: 1.25rem; border: 1px solid var(--input); border-radius: calc(var(--radius) + 4px); background: var(--card); box-shadow: 0 20px 50px rgb(0 0 0 / 0.45); }
+.tour-hole { border-radius: 4px; outline: 2px solid var(--primary); box-shadow: 0 0 0 200vmax rgb(8 10 3 / 0.72); }
+.tour-card { width: min(380px, calc(100vw - 24px)); padding: 1.25rem; border: 1px solid var(--input); border-radius: 4px; background: var(--card); box-shadow: 0 18px 48px -12px rgb(0 0 0 / 0.55); }
 @media (prefers-reduced-motion: reduce) {
   .tour-hole, .tour-card { transition: none; }
 }
 
 /* Whatever is scrolled to must not end up under the bar at the top. */
-html { scroll-padding-top: 7.5rem; }
-@media (min-width: 640px) { html { scroll-padding-top: 5rem; } }
+html { scroll-padding-top: 6.75rem; }
+@media (min-width: 640px) { html { scroll-padding-top: 4rem; } }

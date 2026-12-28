@@ -55,7 +55,7 @@ export function Depth({ bids, asks }: { bids: Level[]; asks: Level[] }) {
         </svg>
       )}
       {found && (
-        <div className="num pointer-events-none absolute top-7 left-1/2 -translate-x-1/2 rounded-md border bg-card px-3 py-1.5 text-sm whitespace-nowrap shadow-md">
+        <div className="num pointer-events-none absolute top-7 left-1/2 -translate-x-1/2 rounded-md border border-input bg-card px-3 py-1.5 text-sm whitespace-nowrap shadow-[0_6px_18px_-6px_rgb(0_0_0/0.4)]">
           <b>{count(found[1])} shares</b> {selling ? 'for sale up to' : 'wanted down to'} {price(found[0])}
         </div>
       )}

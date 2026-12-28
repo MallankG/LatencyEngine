@@ -49,11 +49,11 @@ export function Ticket({ sim, act, picked }: { sim: SimState; act: Engine['act']
   const label = 'grid min-w-0 gap-1 text-sm text-muted-foreground'
   return (
     <form noValidate className="grid grid-cols-2 gap-3" onSubmit={(e) => { e.preventDefault(); submit() }}>
-      <fieldset className="col-span-2 grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
+      <fieldset className="col-span-2 grid grid-cols-2 divide-x divide-input overflow-hidden rounded-md border border-input">
         <legend className="sr-only">Buy or sell</legend>
         {(['Buy', 'Sell'] as const).map((name, i) => (
           <label key={name} className={cn(
-            'grid h-9 cursor-pointer place-items-center rounded-md font-semibold transition-colors has-focus-visible:ring-3 has-focus-visible:ring-ring',
+            'grid h-9 cursor-pointer place-items-center font-semibold transition-colors has-focus-visible:outline-2 has-focus-visible:-outline-offset-4 has-focus-visible:outline-current',
             side !== i ? 'text-muted-foreground hover:text-foreground' : i === 0 ? 'bg-[#1b64be] text-white' : 'bg-[#b92f31] text-white',
           )}>
             <input type="radio" name="side" className="sr-only" checked={side === i} onChange={() => setSide(i as 0 | 1)} />{name}
@@ -93,7 +93,7 @@ export function Ticket({ sim, act, picked }: { sim: SimState; act: Engine['act']
       )}
       {wrong && <p className="col-span-2 text-sm font-semibold text-destructive" role="alert">{wrong}</p>}
       <Button type="submit" size="lg" disabled={sim.down || sim.full}
-        className={cn('num col-span-2 text-base font-bold text-white active:scale-[0.98]', side === 0 ? 'bg-[#1b64be] hover:bg-[#2673d4]' : 'bg-[#b92f31] hover:bg-[#cd3b3d]')}>
+        className={cn('num col-span-2 text-base font-semibold text-white', side === 0 ? 'bg-[#1b64be] hover:bg-[#17579f]' : 'bg-[#b92f31] hover:bg-[#9f2527]')}>
         {side === 0 ? 'Buy' : 'Sell'} {parseShares(qty) ? count(parseShares(qty)!) : ''} {type !== 4 && parsePrice(at) ? `at ${price(parsePrice(at)!)}` : ''}
       </Button>
     </form>

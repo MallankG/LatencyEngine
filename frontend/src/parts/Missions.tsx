@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowRight, Check, Flag } from 'lucide-react'
+import { ArrowRight, Check } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
 import { cn } from '@/lib/utils'
@@ -11,10 +11,10 @@ export function Missions({ done, onShow }: { done: ReadonlySet<string>; onShow: 
   const next = missions.find((m) => !done.has(m.id))
   const now = missions.find((m) => m.id === chosen && !done.has(m.id)) ?? next
   return (
-    <Panel id="missions" title="Things to try" icon={<Flag />} aside={<span className="num text-sm text-muted-foreground">{done.size} of {missions.length} done</span>}>
-      <Progress value={(100 * done.size) / missions.length} aria-label="Things you have done" className="mb-3 h-1.5" />
+    <Panel id="missions" title="Things to try" aside={<span className="num text-sm text-muted-foreground">{done.size} of {missions.length} done</span>}>
+      <Progress value={(100 * done.size) / missions.length} aria-label="Things you have done" className="mb-3 h-[3px]" />
       {now ? (
-        <div className="flex min-h-22 items-start justify-between gap-3">
+        <div className="flex min-h-20 items-start justify-between gap-3">
           <div>
             <h3 className="font-semibold">{now.title}</h3>
             <p className="text-sm text-muted-foreground">{now.text}</p>
@@ -22,12 +22,12 @@ export function Missions({ done, onShow }: { done: ReadonlySet<string>; onShow: 
           <Button size="sm" onClick={() => onShow(now.panel)}>Show me<ArrowRight /></Button>
         </div>
       ) : (
-        <div className="min-h-22">
+        <div className="min-h-20">
           <h3 className="font-semibold">You did all six</h3>
           <p className="text-sm text-muted-foreground">You traded with this exchange, broke it, and saw it repair itself. "How it works" explains the parts.</p>
         </div>
       )}
-      <ol className="mt-2 grid grid-cols-6 gap-1.5">
+      <ol className="mt-2 grid grid-cols-6 gap-1">
         {missions.map((m, i) => {
           const ok = done.has(m.id)
           return (
@@ -36,7 +36,7 @@ export function Missions({ done, onShow }: { done: ReadonlySet<string>; onShow: 
                 disabled={ok} onClick={() => setChosen(m.id)} title={m.title}
                 aria-label={`${m.title}${ok ? ', done' : ''}`} aria-current={now?.id === m.id ? 'step' : undefined}
                 className={cn(
-                  'num grid h-9 w-full place-items-center rounded-md border text-sm font-semibold transition-colors hover:bg-accent',
+                  'num grid h-8 w-full place-items-center rounded-sm border text-sm font-semibold transition-colors hover:bg-accent',
                   now?.id === m.id && 'border-primary bg-primary/15',
                   ok && 'border-good/50 bg-good/15 text-good',
                 )}

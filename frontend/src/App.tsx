@@ -3,6 +3,7 @@ import { Code, Moon, Route, Sun } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { useEngine } from './engine/useEngine'
+import { measure } from './parts/Panel'
 import { Toasts, useToasts } from './parts/Toasts'
 import { Tour } from './parts/Tour'
 import { rememberTour, tourSeen } from './seen'
@@ -61,13 +62,16 @@ export function App() {
 
   return (
     <>
-      <header className="sticky top-0 z-40 border-b bg-background/90 backdrop-blur">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2.5">
-          <h1 className="flex items-center gap-2 text-lg font-extrabold"><img src="/icon.svg" alt="" className="size-6" />LatencyEngine</h1>
-          <nav id="pages" aria-label="Pages" className="flex rounded-lg bg-muted p-1 max-sm:order-last max-sm:w-full">
+      <header className="cover sticky top-0 z-40 border-b">
+        <div className={cn(measure, 'flex flex-wrap items-center gap-x-7 max-sm:pt-1.5')}>
+          <h1 className="broad flex items-center gap-2 text-[17px] font-bold tracking-tight">
+            <svg viewBox="0 0 24 24" className="size-6" fill="none" strokeWidth="2.4" aria-hidden="true"><path d="M1 9h4V3h5v6h4V3h4v6h5" stroke="var(--cover-ink)" /><path d="M1 20h9v-5h5v5h8" stroke="var(--primary)" /></svg>
+            LatencyEngine
+          </h1>
+          <nav id="pages" aria-label="Pages" className="flex h-11 gap-1 max-sm:order-last max-sm:w-full sm:h-12">
             {tabs.map((t) => (
               <a key={t.id} href={`#${t.id}`} aria-current={t.id === tab ? 'page' : undefined} onClick={() => setSpot('')}
-                className={cn('rounded-md px-3 py-1.5 text-center text-sm font-semibold whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground max-sm:flex-1 max-sm:px-1', t.id === tab && 'bg-background text-foreground shadow-sm')}>
+                className={cn('relative flex items-center justify-center px-2.5 text-sm whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground max-sm:flex-1 max-sm:px-1', t.id === tab && 'font-semibold text-foreground after:absolute after:inset-x-2.5 after:-bottom-px after:h-[3px] after:bg-foreground')}>
                 {t.name}
               </a>
             ))}
@@ -79,9 +83,9 @@ export function App() {
           </div>
         </div>
       </header>
-      <main className="mx-auto max-w-[1440px] px-4 pt-4 pb-20">
+      <main className="pb-16">
         {engine.broken ? (
-          <div className="grid justify-items-start gap-4 py-10" role="alert">
+          <div className={cn(measure, 'grid justify-items-start gap-4 py-10')} role="alert">
             <p>The engine stopped: {engine.broken}</p>
             <Button onClick={() => location.reload()}>Reload the page</Button>
           </div>

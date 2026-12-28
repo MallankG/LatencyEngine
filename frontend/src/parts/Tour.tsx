@@ -75,7 +75,7 @@ export function Tour({ onEnd }: { onEnd: () => void }) {
       <div ref={card} className="tour-card">
         <div aria-live="polite">
           {no > 0 && <p className="num mb-1 text-xs text-muted-foreground">{no} of {steps.length - 1}</p>}
-          <h2 className="text-lg font-bold">{step.title}</h2>
+          <h2 className="text-lg font-semibold">{step.title}</h2>
           <p className="mt-1 text-sm text-muted-foreground">{step.text}</p>
         </div>
         <div className="mt-4 flex items-center gap-2">

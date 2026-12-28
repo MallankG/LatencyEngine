@@ -49,7 +49,7 @@ export function MyOrders({ sim, act }: { sim: SimState; act: Engine['act'] }) {
           ))}
         </ul>
       )}
-      <h3 className="mt-4 mb-1 text-sm font-semibold">What happened</h3>
+      <h3 className="mt-3 mb-1 text-sm font-semibold">What happened</h3>
       <p className="sr-only" role="status">{told[0]?.text}</p>
       {told.length === 0 ? <p className="text-sm text-muted-foreground">Send an order and the exchange's answers show up here.</p> : (
         <ol className="max-h-48 overflow-auto text-sm" tabIndex={0} aria-label="What happened to your orders">

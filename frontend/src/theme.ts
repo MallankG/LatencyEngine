@@ -12,7 +12,7 @@ function saved(): Theme {
 }
 function show(t: Theme) {
   document.documentElement.classList.toggle('dark', t === 'dark')
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'dark' ? '#0b0f1a' : '#edf0f7')
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'dark' ? '#333d0f' : '#3f4a14')
 }
 export const startTheme = () => show(saved())
 

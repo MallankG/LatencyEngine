@@ -51,7 +51,7 @@ export function OpenDay({ engine }: { engine: Engine }) {
           {!stocks && <p className="mt-1 text-sm font-semibold text-destructive">Write 1 to 5 tickers, for example AAPL, MSFT.</p>}
         </li>
         <li>
-          <label className={cn(buttonVariants(), 'cursor-pointer has-disabled:opacity-50 has-focus-visible:ring-3 has-focus-visible:ring-ring')}><FileUp />Open the file
+          <label className={cn(buttonVariants(), 'cursor-pointer has-disabled:opacity-50 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring')}><FileUp />Open the file
             <input type="file" className="sr-only" disabled={!stocks} onChange={(e) => {
               const f = e.target.files?.[0]
               if (f && stocks) send({ kind: 'open', file: f, stocks })

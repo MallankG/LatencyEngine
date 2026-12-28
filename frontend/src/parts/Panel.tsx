@@ -1,11 +1,12 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
 
-interface Props { id?: string; title: string; icon?: ReactNode; spot?: string; aside?: ReactNode; className?: string; children: ReactNode }
+export const measure = 'mx-auto max-w-[1520px] px-3 sm:px-5'
 
-export function Panel({ id, title, icon, spot, aside, className, children }: Props) {
-  const box = useRef<HTMLDivElement>(null)
+interface Props { id?: string; title: string; spot?: string; aside?: ReactNode; className?: string; children: ReactNode }
+
+export function Panel({ id, title, spot, aside, className, children }: Props) {
+  const box = useRef<HTMLElement>(null)
   const pointed = id !== undefined && spot?.split('/')[0] === id
   useEffect(() => {
     if (!pointed) return
@@ -13,16 +14,16 @@ export function Panel({ id, title, icon, spot, aside, className, children }: Pro
     box.current?.focus({ preventScroll: true })
   }, [pointed, spot])
   return (
-    <Card
-      ref={box} id={id} role="region" aria-label={title} tabIndex={pointed ? -1 : undefined}
-      className={cn('min-w-0 gap-3 py-4 transition-shadow', pointed && 'ring-3 ring-primary', className)}
+    <section
+      ref={box} id={id} aria-label={title} tabIndex={pointed ? -1 : undefined}
+      className={cn('field relative min-w-0 bg-card px-3 pt-2.5 pb-3.5 text-card-foreground sm:px-4', pointed && 'z-10 outline-3 outline-primary', className)}
     >
-      <CardHeader className="items-center px-4">
-        <CardTitle className="flex items-center gap-2 [&_svg]:size-4 [&_svg]:text-muted-foreground"><h2 className="flex items-center gap-2">{icon}{title}</h2></CardTitle>
-        {aside && <CardAction className="-my-1.5">{aside}</CardAction>}
-      </CardHeader>
+      <div className="mb-2 flex min-h-6 items-baseline justify-between gap-4">
+        <h2 className="broad text-[15px] font-semibold">{title}</h2>
+        {aside}
+      </div>
       {/* Rows move all the time. Without this the browser scrolls the page to follow one of them. */}
-      <CardContent className="min-w-0 px-4 [overflow-anchor:none]">{children}</CardContent>
-    </Card>
+      <div className="min-w-0 [overflow-anchor:none]">{children}</div>
+    </section>
   )
 }

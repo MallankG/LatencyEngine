@@ -15,14 +15,14 @@ export function useToasts() {
   return { list, push }
 }
 
-const edge = { buy: 'border-l-buy', sell: 'border-l-sell', done: 'border-l-good' }
+const tones = { buy: 'bg-buy', sell: 'bg-sell' }
 
 export function Toasts({ list }: { list: Toast[] }) {
   return (
     <div role="status" className="pointer-events-none fixed inset-x-4 top-28 z-50 sm:top-20 grid justify-items-end gap-2">
       {list.map((t) => (
-        <div key={t.id} className={cn('w-full max-w-80 animate-pop rounded-lg border border-l-4 bg-card px-4 py-3 shadow-lg', edge[t.tone])}>
-          <p className="flex items-center gap-2 font-semibold">{t.tone === 'done' && <CircleCheck className="size-4 text-good" />}{t.title}</p>
+        <div key={t.id} className="w-full max-w-80 animate-pop rounded-md border border-input bg-card px-4 py-3 shadow-[0_10px_28px_-8px_rgb(0_0_0/0.5)]">
+          <p className="flex items-center gap-2 font-semibold">{t.tone === 'done' ? <CircleCheck className="size-4 text-good" /> : <span className={cn('size-2.5', tones[t.tone])} />}{t.title}</p>
           <p className="num text-sm text-muted-foreground">{t.text}</p>
         </div>
       ))}

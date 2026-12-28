@@ -90,7 +90,7 @@ export function Chart({ candles, seconds, bids, asks, orders = [], onPick, onMov
   const cross = onPick && level !== null && !drag && level > 0 && level < PRICES ? priceAt(level) : null
 
   return (
-    <Tabs value={view} onValueChange={setView} className="chart gap-3">
+    <Tabs value={view} onValueChange={setView} className="chart gap-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <TabsList><TabsTrigger value="bars">Price over time</TabsTrigger><TabsTrigger value="depth">Depth</TabsTrigger></TabsList>
         {view === 'bars' && (
@@ -107,7 +107,7 @@ export function Chart({ candles, seconds, bids, asks, orders = [], onPick, onMov
         <p className="grid h-[352px] place-items-center text-muted-foreground">No trades yet.</p>
       ) : table ? (
         <div className="h-[352px] overflow-auto" tabIndex={0} aria-label="Prices as a table">
-          <table className="num w-full text-right text-sm [&_td]:py-1 [&_th]:py-1 [&_th]:font-medium [&_th]:text-muted-foreground [&_thead]:sticky [&_thead]:top-0 [&_thead]:bg-card">
+          <table className="num narrow w-full text-right text-[15px] [&_td]:py-0.5 [&_th]:py-1 [&_th]:text-xs [&_th]:font-medium [&_th]:text-muted-foreground [&_thead]:sticky [&_thead]:top-0 [&_thead]:bg-card">
             <thead><tr><th>Time</th><th>First</th><th>High</th><th>Low</th><th>Last</th><th>Shares</th></tr></thead>
             <tbody>
               {[...candles].reverse().slice(0, 60).map((c) => (
@@ -179,7 +179,7 @@ export function Chart({ candles, seconds, bids, asks, orders = [], onPick, onMov
               )
             })}
             <line className="last" x1={0} x2={plot} y1={y(last![4])} y2={y(last![4])} />
-            <rect className="last-box" x={plot + 2} width={RIGHT - 2} y={y(last![4]) - 11} height={22} rx={3} />
+            <rect className="last-box" x={plot + 2} width={RIGHT - 2} y={y(last![4]) - 11} height={22} rx={2} />
             <text className="last-text" x={plot + 8} y={y(last![4]) + 4}>{price(last![4])}</text>
             {picked && !drag && <line className="cross" x1={x(at)} x2={x(at)} y1={0} y2={base} />}
             {cross !== null && (
@@ -201,14 +201,15 @@ export function Chart({ candles, seconds, bids, asks, orders = [], onPick, onMov
                 }}>
                   <line x1={0} x2={plot} y1={y(p)} y2={y(p)} />
                   <path d={`M0,${y(p)}h${w + 16}`} stroke="transparent" strokeWidth={44} />
-                  <rect x={8} width={w} y={y(p) - 12} height={24} rx={5} />
-                  <text x={18} y={y(p) + 4}>⇕ {label}</text>
+                  <rect x={8} width={w} y={y(p) - 12} height={24} rx={2} />
+                  <path className="grip" d={`M20 ${y(p) - 6}l3.5 4h-7zM20 ${y(p) + 6}l3.5 -4h-7z`} />
+                  <text x={30} y={y(p) + 4}>{label}</text>
                 </g>
               )
             })}
           </svg>
           {picked && !drag && (
-            <div className="tip num pointer-events-none absolute top-1 rounded-md border bg-card px-3 py-1.5 text-sm whitespace-nowrap shadow-md" style={x(at) < plot / 2 ? { left: x(at) + 12 } : { right: width - x(at) + 12 }}>
+            <div className="tip num pointer-events-none absolute top-1 rounded-md border border-input bg-card px-3 py-1.5 text-sm whitespace-nowrap shadow-[0_6px_18px_-6px_rgb(0_0_0/0.4)]" style={x(at) < plot / 2 ? { left: x(at) + 12 } : { right: width - x(at) + 12 }}>
               <b>{price(picked[4])}</b> at {clock(picked[0])}
               <br />High {price(picked[2])}, low {price(picked[3])}
               <br />{count(picked[5])} shares

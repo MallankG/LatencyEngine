@@ -29,11 +29,11 @@ export function Race() {
         {races.map((x, i) => <Button key={x.name} size="sm" variant={pick === i ? 'secondary' : 'ghost'} aria-pressed={pick === i} disabled={running} onClick={() => setPick(i)}>{x.name}</Button>)}
       </div>
       <p className="mb-3 text-sm font-semibold">{r.what}</p>
-      {([['This engine', r.ours, 'bg-primary'], ['Simple version', r.plain, 'bg-input']] as const).map(([name, ns, color], i) => (
+      {([['This engine', r.ours, 'bg-foreground'], ['Simple version', r.plain, 'bg-input']] as const).map(([name, ns, color], i) => (
         <div key={name} className="mb-3">
           <p className="mb-1 flex justify-between text-sm"><span>{name}</span><b className="num">{ns} ns</b></p>
-          <div className="h-7 overflow-hidden rounded-md bg-muted">
-            <div ref={(e) => { bars.current[i] = e }} className={cn('h-full origin-left rounded-md', color)} style={{ width: `${(100 * ns) / r.plain}%` }} />
+          <div className="h-5 overflow-hidden bg-muted">
+            <div ref={(e) => { bars.current[i] = e }} className={cn('h-full origin-left', color)} style={{ width: `${(100 * ns) / r.plain}%` }} />
           </div>
         </div>
       ))}
