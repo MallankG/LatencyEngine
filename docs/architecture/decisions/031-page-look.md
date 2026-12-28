@@ -16,7 +16,9 @@ The first page worked, but it was plain: tables, and text about things nobody co
 
 shadcn/ui in `frontend/src/components/ui`, with our own colours: blue buys, red sells, amber is always the visitor. The price chart, the depth view and the live map are our own drawings.
 
-The **live map** draws dots from the engine's own counters: how many packets were sent, lost and sent again since the last update. It is slowed down and draws only a few dots when there are many, and it says so. A real message needs about a millisecond here, which nobody could follow.
+The **live map** draws pulses from the engine's own counters: how many packets were sent, lost and sent again since the last update. It is slowed down and draws only a few pulses when there are many, and it says so. A real message needs about a millisecond here, which nobody could follow.
+
+The page is drawn like a **chip maker's data book**, as the sister volume of QuantBench: one cover colour on top, ink on plain paper below, and thin lines instead of cards. The cables of the live map are lines of a timing diagram, and each message is a pulse. The rules are in [frontend/DESIGN.md](../../../frontend/DESIGN.md).
 
 A first visit starts with a **walkthrough** of six stops, with a Skip button. It is the browser's own `<dialog>`, so the keyboard, Esc and screen readers work without a package.
 
@@ -28,7 +30,7 @@ A visitor understands "two cables, so losing one is fine" after one click on a c
 
 - The script grew to about 120 KB (packed), mostly the controls.
 - Our security header forbids styles that a script adds to the page. Some shadcn/ui parts do that (dialogs, the fancy select, the usual toasts). We do not use those: the select is the browser's own, and the toasts are ours. We kept the strict header.
-- The map is not exact: a dot stands for a message, but not for one particular message.
+- The map is not exact: a pulse stands for a message, but not for one particular message.
 
 ## When it would be the wrong choice
 
