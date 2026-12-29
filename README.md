@@ -4,6 +4,8 @@
 
 A small stock exchange and a trading system, written from scratch in C++20 for low latency.
 
+**Try it:** [latencyengine.vercel.app](https://latencyengine.vercel.app). The engine runs inside the page, on made-up markets.
+
 The exchange takes orders over TCP, matches them, and sends every change out over UDP in Nasdaq's ITCH 5.0 format. The trader listens, rebuilds the order book, decides, checks its risk and answers with new orders. Packets get lost on purpose, and the system repairs itself.
 
 **Contents:** [Why](#why) · [Features](#features) · [Results](#results) · [In your browser](#in-your-browser) · [Quick start](#quick-start) · [Run each part yourself](#run-each-part-yourself) · [How it works](#how-it-works) · [Testing](#testing) · [Where to look](#where-to-look) · [What I learned](#what-i-learned) · [Known limits](#known-limits) · [License](#license)
@@ -70,6 +72,8 @@ The same C++ also runs inside a web page, with no server behind it:
 - **Simulator:** trade against simulated traders, and drag your waiting orders in the price chart. A live map shows the messages between exchange and trader: unplug a cable, or switch the exchange off. A short walkthrough and six things to try lead you through it.
 - **Nasdaq replay:** plays a market data file message by message. Switch between demo data (a made-up day) and a past Nasdaq day, which you download from Nasdaq and open in the page. Not live.
 - **How it works:** a short tour, and a check that your browser gets exactly the same result as Linux.
+
+![The Nasdaq replay page playing a made-up day: twelve invented companies, the rebuilt order book, the price chart and what the engine did](docs/images/nasdaq-replay.png)
 
 It is built with React and [shadcn/ui](https://ui.shadcn.com). You need Node 22 or newer:
 
