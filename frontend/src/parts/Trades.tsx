@@ -14,7 +14,7 @@ export function Trades({ prints }: { prints: Print[] }) {
           {prints.map((p) => {
             const side = String.fromCharCode(p[4])
             return (
-              <tr key={p[0]} className="animate-in fade-in duration-200">
+              <tr key={p[0]}>
                 <td>{clock(p[1])}</td><td>{price(p[2])}</td><td>{count(p[3])}</td>
                 <td><span className={cn('mr-2 inline-block size-2', side === 'B' ? 'bg-buy' : side === 'S' ? 'bg-sell' : 'bg-input')} />{who[side]}</td>
               </tr>

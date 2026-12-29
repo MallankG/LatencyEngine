@@ -70,7 +70,7 @@ export function App() {
           </h1>
           <nav id="pages" aria-label="Pages" className="flex h-11 gap-1 max-sm:order-last max-sm:w-full sm:h-12">
             {tabs.map((t) => (
-              <a key={t.id} href={`#${t.id}`} aria-current={t.id === tab ? 'page' : undefined} onClick={() => setSpot('')}
+              <a key={t.id} href={`#${t.id}`} aria-current={t.id === tab ? 'page' : undefined} onClick={() => { setSpot(''); scrollTo(0, 0) }}
                 className={cn('relative flex items-center justify-center px-2.5 text-sm whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground max-sm:flex-1 max-sm:px-1', t.id === tab && 'font-semibold text-foreground after:absolute after:inset-x-2.5 after:-bottom-px after:h-[3px] after:bg-foreground')}>
                 {t.name}
               </a>

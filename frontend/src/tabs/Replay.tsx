@@ -98,7 +98,7 @@ export function Replay({ engine }: { engine: Engine }) {
           <Panel title="Price"><Chart candles={r.candles} seconds={10} bids={r.bids} asks={r.asks} /></Panel>
           <Panel title="Trades"><Trades prints={r.prints} /></Panel>
         </div>
-        <div className="side grid min-w-0 content-start gap-px md:col-span-2 md:grid-cols-2 xl:col-span-1 xl:grid-cols-1">
+        <div className={cn('side grid min-w-0 gap-px md:col-span-2 md:grid-cols-2 xl:col-span-1 xl:grid-cols-1', r.file ? 'xl:grid-rows-[auto_auto_1fr]' : 'xl:grid-rows-[auto_1fr]')}>
           <Panel title="What the engine did">
             <dl className="facts">
               <div><dt>Messages read</dt><dd>{count(r.done)} of {count(r.messages)}</dd></div>
