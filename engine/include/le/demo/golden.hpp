@@ -11,7 +11,7 @@ struct Golden {
     std::int64_t cash = 0;
 };
 inline constexpr std::uint64_t kGoldenEngine = 16099967483236239603ULL;
-inline constexpr std::uint64_t kGoldenDay = 12931650186862892960ULL;
+inline constexpr std::uint64_t kGoldenDay = 8009268101871140636ULL;
 inline constexpr std::int64_t kGoldenCash = 4'994'110'000;
 
 inline Golden golden_run() {

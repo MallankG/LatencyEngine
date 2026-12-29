@@ -208,7 +208,7 @@ TEST(DemoReplay, MadeUpDay) {
     const auto day = make_day(7, 5);
     Replay r(day);
     r.play((9 * 3600 + 29 * 60) * kSecond);
-    ASSERT_EQ(r.view().stocks().size(), 3U);
+    ASSERT_EQ(r.view().stocks().size(), kCompanies.size());
     EXPECT_FALSE(r.view().book().trading(1));  // still collecting
     EXPECT_TRUE(r.view().stocks()[0].prints.empty());
     r.play((9 * 3600 + 30 * 60) * kSecond);
@@ -310,7 +310,7 @@ TEST(ItchCut, KeepsOnlyTheChosenStocksAndTheirBooks) {
 
 TEST(ItchCut, PiecesOfAnySizeGiveTheSameResult) {
     auto day = make_day(4, 1);
-    day.resize(200'000);
+    day.resize(600'000);  // two companies out of twelve, so take enough
     const auto run = [&](auto next_size) {
         itch::Cutter c({"ACME", "CRUX"}, ~0ULL);
         std::vector<std::uint8_t> out;

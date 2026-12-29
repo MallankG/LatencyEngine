@@ -57,13 +57,13 @@ export function Replay({ engine }: { engine: Engine }) {
           {switcher}
           <p role="note" className="min-w-0 flex-1 basis-80 text-[15px]">
             <strong className="font-semibold">{r.file ? (date ? `Nasdaq, ${date}. Past data, not live.` : 'Past data, not live.') : 'Made-up data, not real prices.'}</strong>{' '}
-            <span className="text-muted-foreground">{r.file ? `Your file ${r.file} stays on your computer: this page does not send it anywhere.` : 'Three invented companies, written in the same file format Nasdaq uses.'}</span>
+            <span className="text-muted-foreground">{r.file ? `Your file ${r.file} stays on your computer: this page does not send it anywhere.` : 'Twelve invented companies, written in the same file format Nasdaq uses.'}</span>
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-t pt-3">
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Stock">
+          <div className="grid grid-cols-4 gap-1.5 max-sm:w-full sm:flex sm:flex-wrap" role="group" aria-label="Stock">
             {r.stocks.map((s) => (
-              <Toggle key={s.locate} variant="outline" pressed={s.locate === r.locate} onClick={() => send({ kind: 'stock', locate: s.locate })} className="px-4 font-semibold">{s.name}</Toggle>
+              <Toggle key={s.locate} variant="outline" pressed={s.locate === r.locate} onClick={() => send({ kind: 'stock', locate: s.locate })} className="px-2 font-semibold sm:px-3">{s.name}</Toggle>
             ))}
           </div>
           <Moving key={r.locate} value={r.last} text={r.last ? price(r.last) : 'No price yet'} className="big text-[2rem] leading-none font-bold" />

@@ -2,6 +2,7 @@
 // Plays an ITCH file by its own time stamps, as if it were live. Works with
 // Nasdaq's files (cut to a few stocks with le_itch_cut) and with make_day().
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <stdexcept>
 
@@ -128,17 +129,34 @@ private:
     std::vector<PaperMaker> makers_;
 };
 
-// Made-up trading in Nasdaq's format: three invented companies, orders collect
+struct Company {
+    const char* name;
+    Price start;
+};
+inline constexpr std::array<Company, 12> kCompanies{{{"ACME", 1'874'200},
+                                                     {"BOLT", 426'500},
+                                                     {"CRUX", 95'800},
+                                                     {"DUNE", 3'128'600},
+                                                     {"EMBR", 238'900},
+                                                     {"GUST", 671'300},
+                                                     {"HUSK", 142'700},
+                                                     {"INKY", 5'406'100},
+                                                     {"JOLT", 1'093'400},
+                                                     {"KELP", 317'200},
+                                                     {"LOOM", 2'255'800},
+                                                     {"MOTH", 184'500}}};
+
+// Made-up trading in Nasdaq's format: twelve invented companies, orders collect
 // from 9:28, an opening auction at 9:30, then normal trading until 10:00.
 inline std::vector<std::uint8_t> make_day(std::uint64_t seed, unsigned minutes = 30) {
     constexpr std::uint64_t kStart = (9 * 3600 + 28 * 60) * kSecond;
     constexpr std::uint64_t kOpen = (9 * 3600 + 30 * 60) * kSecond;
-    const std::vector<Stock8> names{pad_ticker("ACME"), pad_ticker("BOLT"), pad_ticker("CRUX")};
-    constexpr Price start[] = {1'874'200, 426'500, 95'800};
+    std::vector<Stock8> names;
+    for (const Company& c : kCompanies) names.push_back(pad_ticker(c.name));
     MatchingEngine engine(names.size(), 65'536);
     std::vector<Crowd> crowds;
     for (std::size_t i = 0; i < names.size(); ++i)
-        crowds.emplace_back(seed + i * 977, static_cast<SymbolId>(i), start[i], 500);
+        crowds.emplace_back(seed + i * 977, static_cast<SymbolId>(i), kCompanies[i].start, 500);
 
     std::vector<std::uint8_t> out;
     std::uint64_t match_no = 0;
@@ -154,7 +172,11 @@ inline std::vector<std::uint8_t> make_day(std::uint64_t seed, unsigned minutes =
                                       kStart));
     const auto run = [&](const Command& c) {
         engine.process(c, [&](const Event& e) {
-            for (Crowd& k : crowds) k.on_event(e);
+            // The crowd rounds its idea of a fair price down to a cent. Left alone,
+            // that half a cent makes every price sink all day.
+            Event seen = e;
+            if (e.type == EventType::Trade) seen.price += kPennyTick / 2;
+            for (Crowd& k : crowds) k.on_event(seen);
             encode_event(e, names, match_no, put);
         });
     };
@@ -179,9 +201,10 @@ inline std::vector<std::uint8_t> make_day(std::uint64_t seed, unsigned minutes =
             operate(CmdType::Uncross, kOpen);
         }
         run(crowds[static_cast<std::size_t>(rng() % crowds.size())].next(ts, !open));
-        // Busiest right after the opening, then calmer: 4 to 12 ms between orders.
+        // Busiest right after the opening, then calmer: 1 to 3 ms between orders,
+        // so 12 to 36 ms for each company.
         const std::uint64_t mean =
-            !open ? 40 * kMs : 4 * kMs + std::min<std::uint64_t>((ts - kOpen) / 60'000, 8 * kMs);
+            !open ? 10 * kMs : 1 * kMs + std::min<std::uint64_t>((ts - kOpen) / 240'000, 2 * kMs);
         ts += 1 + rng() % (2 * mean);
     }
     put(m, itch::encode_system(m, 'M', end));
