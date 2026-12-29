@@ -47,14 +47,15 @@ export function Book({ bids, asks, mine = [], maker, onPick }: Props) {
       )
     })
   }
+  const overlap = !!bid && !!ask && bid >= ask
   return (
     <table className="num narrow w-full table-fixed text-right text-[15px]">
       <thead className="text-muted-foreground [&_th]:h-6 [&_th]:text-xs [&_th]:font-medium"><tr className="border-b border-foreground/50"><th scope="col"><span className="sr-only">Whose</span></th><th scope="col" className="pr-2">Shares</th><th scope="col">Price</th></tr></thead>
       <tbody aria-label="Sell orders">{rows(sells, 1)}</tbody>
       <tbody>
         <tr className="h-8 border-y">
-          <th scope="row" colSpan={2} className="text-left font-medium text-muted-foreground">{bid && ask && bid >= ask ? 'Prices overlap until the auction' : 'Gap (spread)'}</th>
-          <td className="font-semibold">{bid && ask && ask > bid ? price(ask - bid) : ''}</td>
+          <th scope="row" colSpan={overlap ? 3 : 2} className="text-left font-medium text-muted-foreground">{overlap ? 'Prices overlap until the auction' : 'Gap (spread)'}</th>
+          {!overlap && <td className="font-semibold">{bid && ask ? price(ask - bid) : ''}</td>}
         </tr>
       </tbody>
       <tbody aria-label="Buy orders">{rows(buys, 0)}</tbody>
