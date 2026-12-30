@@ -2,7 +2,11 @@ name: CI
 on:
   push:
     branches: [main]
+    # No check here reads these files.
+    paths-ignore: [README.md, LICENSE, "docs/**", "learning/**"]
   pull_request:
+    paths-ignore: [README.md, LICENSE, "docs/**", "learning/**"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -12,6 +16,10 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  # ccache keeps the compiled files of earlier runs.
+  CMAKE_CXX_COMPILER_LAUNCHER: ccache
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_MAXSIZE: 400M
   # UBSan only prints by default. This makes a finding fail the test.
   UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
 
@@ -24,22 +32,34 @@ jobs:
   test:
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: gcc release, cxx: g++, type: Release, sanitize: "" }
-          - { name: clang release, cxx: clang++, type: Release, sanitize: "" }
-          - { name: asan + ubsan, cxx: g++, type: RelWithDebInfo, sanitize: "address,undefined" }
-          - { name: tsan, cxx: g++, type: RelWithDebInfo, sanitize: thread }
+          - { name: gcc release, key: gcc, cxx: g++, type: Release, sanitize: "" }
+          - { name: clang release, key: clang, cxx: clang++, type: Release, sanitize: "" }
+          - { name: asan + ubsan, key: asan, cxx: g++, type: RelWithDebInfo, sanitize: "address,undefined" }
+          - { name: tsan, key: tsan, cxx: g++, type: RelWithDebInfo, sanitize: thread }
     env:
       CXX: ${{ matrix.cxx }}
+      # These use network ports, threads or time limits, so each of them runs alone.
+      ALONE: ^(Clock|Thread|Spsc|Socket|System|TraderScript|WholeSystem|Accounts|EngineEvents|Heartbeat|Login|Operator|RateLimit|Snapshot|Recovery|Xdp)\.
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - run: sudo apt-get update && sudo apt-get install -y g++ clang cmake ninja-build
+      # The runners already have g++, clang, cmake and ninja. They know this package too, so the
+      # slow `apt-get update` is only needed if that ever changes.
+      - name: Install ccache
+        run: |
+          get="sudo apt-get install -yq --no-install-recommends ccache"
+          $get || { sudo apt-get update -q; $get; }
+      - uses: actions/cache@v6
+        with:
+          path: .ccache
+          key: ccache-${{ matrix.key }}-${{ github.sha }}
+          restore-keys: ccache-${{ matrix.key }}-
       # TSan needs the kernel to randomize addresses a little less.
       - if: matrix.sanitize == 'thread'
         run: sudo sysctl vm.mmap_rnd_bits=28
@@ -47,31 +67,42 @@ jobs:
         run: >
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.type }}
           -DLE_NATIVE=OFF -DLE_WERROR=ON "-DLE_SANITIZE=${{ matrix.sanitize }}"
-      - run: cmake --build build
-      - run: ctest --test-dir build --output-on-failure
+      - run: ccache --zero-stats && cmake --build build && ccache --show-stats
+      - name: Tests that can share the machine
+        run: ctest --test-dir build -j4 --output-on-failure -E "$ALONE"
+      - name: Tests that run alone
+        if: ${{ !cancelled() }}
+        run: ctest --test-dir build --output-on-failure -R "$ALONE"
       - name: Use the library from another project
         run: >
           cmake -S tests/consumer -B build-consumer -G Ninja -DLE_NATIVE=OFF -DLE_WERROR=ON
           && cmake --build build-consumer && ./build-consumer/consumer
 
   fuzz:
+    name: fuzz ${{ matrix.target }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: itch, max_len: 1024 }
+          - { target: engine, max_len: 4096 }
     env:
       CXX: clang++
+      # Compiled again every time: it takes a few seconds.
+      CMAKE_CXX_COMPILER_LAUNCHER: ""
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - run: sudo apt-get update && sudo apt-get install -y clang libclang-rt-18-dev cmake ninja-build
       - run: cmake -S . -B build -G Ninja -DLE_FUZZ=ON -DLE_NATIVE=OFF -DLE_WERROR=ON -DBUILD_TESTING=OFF
-      - run: cmake --build build --target fuzz_itch fuzz_engine
-      - run: ./build/fuzz_itch -max_total_time=60 -max_len=1024
-      - run: ./build/fuzz_engine -max_total_time=60 -max_len=4096
+      - run: cmake --build build --target fuzz_${{ matrix.target }}
+      - run: ./build/fuzz_${{ matrix.target }} -max_total_time=60 -max_len=${{ matrix.max_len }}
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: crashing-inputs
+          name: crashing-inputs-${{ matrix.target }}
           path: engine/crash-*
           if-no-files-found: ignore
 
@@ -82,13 +113,16 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm test
-      - run: npx playwright install --with-deps chromium
+      # Without --with-deps: the runner already has the system libraries that Chromium needs.
+      - run: npx playwright install chromium
       - run: npm run e2e
