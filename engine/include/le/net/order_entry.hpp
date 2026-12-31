@@ -15,6 +15,7 @@
 // TCP is a stream of bytes, not of messages: one recv() may return half a
 // message or five and a half. next_frame() below deals with that.
 #include <array>
+#include <cstddef>
 #include <type_traits>
 
 #include "le/common/clock.hpp"
@@ -28,6 +29,7 @@ enum class MsgType : std::uint8_t {
     StartAuction = 'B', Uncross = 'U',                     // market operator only
     LoginAccepted = 'A', LoginRejected = 'J', Exec = 'E',  // from the exchange
     Heartbeat = 'H',                                       // both directions
+    ClusterLogin = 'C', ClusterLoginReply = 'c',           // instead of Login, see below
 };
 
 inline constexpr std::size_t kMinSecret = 16, kMaxSecret = 32;
@@ -49,12 +51,31 @@ struct LoginMsg {
 struct HeartbeatMsg {  // "still here", sent when there was nothing else to say
     MsgType type = MsgType::Heartbeat;
     std::uint8_t len = 8;
-    std::uint8_t reserved[6] = {};
+    std::uint8_t reserved[2] = {};
+    std::uint32_t request = 0;  // cluster, to the client: agreed up to this request
+};
+// Cluster mode. The machine a client talks to can die at any moment, and then
+// nobody knows which orders and which replies were lost on the way. So both
+// directions are counted. The client numbers its requests 1, 2, 3... (`request` in
+// the messages below), the exchange numbers its reports. After a reconnect each
+// side says how far it got, and only the missing part is sent again. Without a
+// cluster all these numbers are 0.
+struct ClusterLoginMsg {
+    MsgType type = MsgType::ClusterLogin;
+    std::uint8_t len = 48;
+    std::uint8_t keep_orders = 0;
+    std::uint8_t secret_len = 0;
+    OwnerId account = 0;
+    char secret[kMaxSecret] = {};
+    std::uint32_t last_report = 0;  // resume: the last report that arrived
+    std::uint8_t resume = 0;  // 0 = a program that just started and knows nothing
+    std::uint8_t reserved[3] = {};
 };
 struct OperatorMsg {
     MsgType type = MsgType::StartAuction;  // or Uncross
     std::uint8_t len = 24;
-    std::uint8_t reserved[6] = {};
+    std::uint8_t reserved[2] = {};
+    std::uint32_t request = 0;
     std::uint64_t token = 0;
     char stock[8] = {};  // ticker padded with spaces: a person types this, not a program
 };
@@ -69,19 +90,21 @@ struct NewMsg {
     Qty qty = 0;
     Price price = 0;
     Qty display = 0;  // iceberg: show only this many shares at a time. 0 = show all
-    std::uint32_t reserved2 = 0;
+    std::uint32_t request = 0;
 };
 struct CancelMsg {
     MsgType type = MsgType::Cancel;
     std::uint8_t len = 24;
-    std::uint8_t reserved[6] = {};
+    std::uint8_t reserved[2] = {};
+    std::uint32_t request = 0;
     std::uint64_t token = 0;
     OrderId order_id = 0;
 };
 struct ReplaceMsg {
     MsgType type = MsgType::Replace;
     std::uint8_t len = 32;
-    std::uint8_t reserved[6] = {};
+    std::uint8_t reserved[2] = {};
+    std::uint32_t request = 0;
     std::uint64_t token = 0;
     OrderId order_id = 0;
     Qty qty = 0;  // new REMAINING size
@@ -95,10 +118,15 @@ enum class LoginReject : std::uint8_t {
     BadCredentials,  // unknown account or wrong secret; we do not say which
     AlreadyLoggedIn, // one connection per account
     Full,            // no room for another account
+    NotLeader,       // cluster: this copy only follows. `leader` says who leads, if known
+    TooFarBehind,    // cluster: the missed reports are no longer kept. Log in afresh
+    OtherLogin,      // Login sent to a cluster
 };
 inline const char* login_reject_name(LoginReject r) noexcept {
     static constexpr const char* names[] = {"none", "login required", "unknown account or wrong secret",
-                                            "account is already logged in", "too many accounts"};
+                                            "account is already logged in", "too many accounts",
+                                            "this copy does not lead", "missed reports are gone",
+                                            "this is a cluster, it needs a cluster login"};
     const auto i = static_cast<std::size_t>(r);
     return i < std::size(names) ? names[i] : "?";
 }
@@ -110,6 +138,19 @@ struct LoginReply {
     OwnerId account = 0;
     std::uint32_t timeout_ms = 0;   // hear nothing for this long = the other side is dead
     std::uint32_t open_orders = 0;  // this many OrderStatus reports follow
+};
+
+inline constexpr std::uint8_t kUnknownLeader = 255;
+struct ClusterLoginReply {
+    MsgType type = MsgType::ClusterLoginReply;
+    std::uint8_t len = 24;
+    LoginReject reason = LoginReject::None;  // None = accepted
+    std::uint8_t leader = kUnknownLeader;    // position in the member list
+    OwnerId account = 0;
+    std::uint32_t timeout_ms = 0;
+    std::uint32_t open_orders = 0;   // after a fresh login this many OrderStatus reports follow
+    std::uint32_t last_request = 0;  // agreed up to here: send again only what comes after
+    std::uint32_t last_report = 0;   // the next numbered report is this one plus 1
 };
 
 enum class ExecKind : std::uint8_t {
@@ -134,12 +175,13 @@ struct ExecReport {
     Price price = 0;           // Fill: trade price
     Qty last_qty = 0;          // Fill: traded. Canceled: removed. Accepted/Replaced: size
     Qty leaves = 0;            // still open, including the hidden part of an iceberg
-    std::uint32_t reserved2 = 0;
+    std::uint32_t number = 0;  // cluster: n-th report of this account. 0 on order status
 };
 // The fields are ordered so that the compiler adds no hidden padding.
 static_assert(sizeof(LoginMsg) == 40 && sizeof(LoginReply) == 16 && sizeof(HeartbeatMsg) == 8);
 static_assert(sizeof(OperatorMsg) == 24 && sizeof(NewMsg) == 32 && sizeof(CancelMsg) == 24);
 static_assert(sizeof(ReplaceMsg) == 32 && sizeof(ExecReport) == 48);
+static_assert(sizeof(ClusterLoginMsg) == 48 && sizeof(ClusterLoginReply) == 24);
 static_assert(std::is_trivially_copyable_v<ExecReport>);
 
 // Refusals made by the exchange process rather than by the matching engine.
@@ -169,6 +211,8 @@ constexpr std::size_t wire_size(std::uint8_t type) noexcept {
         case MsgType::Cancel: return sizeof(CancelMsg);
         case MsgType::Replace: return sizeof(ReplaceMsg);
         case MsgType::Exec: return sizeof(ExecReport);
+        case MsgType::ClusterLogin: return sizeof(ClusterLoginMsg);
+        case MsgType::ClusterLoginReply: return sizeof(ClusterLoginReply);
     }
     return 0;
 }
@@ -228,6 +272,17 @@ LE_INLINE bool take_command(ByteBuffer& in, Command& c) noexcept {
         }
         default: return false;
     }
+}
+
+// The client's number of the complete request at the front of `in`. Cluster only.
+inline std::uint32_t request_number(const ByteBuffer& in) noexcept {
+    const bool is_new = static_cast<MsgType>(in.data()[0]) == MsgType::New;
+    static_assert(offsetof(CancelMsg, request) == offsetof(ReplaceMsg, request) &&
+                  offsetof(CancelMsg, request) == offsetof(OperatorMsg, request));
+    std::uint32_t n;
+    std::memcpy(&n, in.data() + (is_new ? offsetof(NewMsg, request) : offsetof(CancelMsg, request)),
+                sizeof n);
+    return n;
 }
 
 struct Credentials {

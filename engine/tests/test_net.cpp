@@ -516,7 +516,8 @@ TEST(OrderEntry, OnlyTheExactTypeAndLengthIsAccepted) {
                               (type == 'X' && len == 24) || (type == 'R' && len == 32) ||
                               (type == 'B' && len == 24) || (type == 'U' && len == 24) ||
                               (type == 'A' && len == 16) || (type == 'J' && len == 16) ||
-                              (type == 'H' && len == 8) || (type == 'E' && len == 48);
+                              (type == 'H' && len == 8) || (type == 'E' && len == 48) ||
+                              (type == 'C' && len == 48) || (type == 'c' && len == 24);
             ASSERT_EQ(next_frame(in), good ? Frame::NeedMore : Frame::Garbage) << type << " " << len;
         }
 }
