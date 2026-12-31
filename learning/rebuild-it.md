@@ -16,6 +16,9 @@ Reading code feels like understanding it. It is not the same. This plan gets you
 | 8 | `match_and_rest` and `on_new` | `test_matching`, then the fuzz test | One weekend |
 | 9 | `MoldReceiver`, first without the reorder buffer | `test_net` passes | One weekend |
 | 10 | Icebergs, then `Uncross` | `test_matching`, then the fuzz test | One weekend |
+| 11 | Raft elections: `raft/node.hpp` without the list | The vote tests in `test_raft` pass | One weekend |
+| 12 | Raft's list: sending, comparing, agreeing | `test_raft` passes, with every planted bug noticed | Two weekends |
+| 13 | `ClientSession`: numbers, and sending again | `test_cluster` and `test_cluster_sim` pass | One weekend |
 
 ## Then add something of your own
 
@@ -25,7 +28,8 @@ This is what makes it *your* project. Pick one, write a short decision record li
 - **Two matching threads:** split the stocks between them and merge their market data.
 - **Imbalance messages:** during an auction, publish the price and size it would have now.
 - **Order limits by price:** refuse orders that are too far from the market. This also stops the "recenter ping-pong" from [SECURITY.md](../docs/SECURITY.md).
-- **A backup exchange:** a second process follows the journal and takes over when the first one dies.
+- **Shorten the shared journal:** save the books, drop the entries before them, and send the saved books to a copy that is far behind (section 7 of the Raft paper).
+- **Replace a broken machine while trading goes on** (section 6 of the paper).
 - **Kernel bypass on a real card:** run `--xdp` on hardware and compare zero copy with copy.
 
 ## Explain it out loud
@@ -38,3 +42,5 @@ Try each in two minutes, without notes:
 4. A UDP packet is lost. What happens next, step by step?
 5. What is the slowest part of the system, and what would you do about it?
 6. Which design choice would you change now, and why?
+7. The leader dies with your order on its way. What happens next, step by step, until you have your answer?
+8. Why three machines and not two?

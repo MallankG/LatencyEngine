@@ -7,6 +7,7 @@ import { measure } from './parts/Panel'
 import { Toasts, useToasts } from './parts/Toasts'
 import { Tour } from './parts/Tour'
 import { rememberTour, tourSeen } from './seen'
+import { Cluster } from './tabs/Cluster'
 import { HowItWorks } from './tabs/HowItWorks'
 import { Replay } from './tabs/Replay'
 import { freshSetup, Simulator, type Setup } from './tabs/Simulator'
@@ -14,6 +15,7 @@ import { useTheme } from './theme'
 
 const tabs = [
   { id: 'simulator', name: 'Simulator' },
+  { id: 'cluster', name: 'Cluster' },
   { id: 'nasdaq', name: 'Nasdaq replay' },
   { id: 'how', name: 'How it works' },
 ] as const
@@ -43,7 +45,7 @@ export function App() {
     const show = () =>
       send({
         kind: 'show',
-        what: document.hidden ? 'none' : tab === 'simulator' ? 'sim' : tab === 'nasdaq' ? 'replay' : 'none',
+        what: document.hidden ? 'none' : tab === 'simulator' ? 'sim' : tab === 'nasdaq' ? 'replay' : tab === 'cluster' ? 'cluster' : 'none',
       })
     show()
     document.addEventListener('visibilitychange', show)
@@ -91,6 +93,8 @@ export function App() {
           </div>
         ) : tab === 'simulator' ? (
           <Simulator engine={engine} spot={spot} onSpot={point} setup={setup} onSetup={setSetup} toast={toasts.push} />
+        ) : tab === 'cluster' ? (
+          <Cluster engine={engine} />
         ) : tab === 'nasdaq' ? (
           <Replay engine={engine} />
         ) : (

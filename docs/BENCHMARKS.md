@@ -185,7 +185,7 @@ The [Raft paper](https://raft.github.io/raft.pdf) (section 9.3) killed the leade
 **We miss the paper's 35 ms.** With the same waiting times and a 15 ms round trip, ours needs more than twice as long. What we know and what we only suspect:
 
 - Known: the time grows much faster than the round trip. With 15 ms, messages need 7.5 ms one way, but the waiting times of the servers differ by only 12 ms. So a second server often stands for election before it has heard of the first one, and the votes are split. New leaders were even voted out again: 2,315 times in 1,000 trials.
-- Suspected: in our test the 15 ms are only network. The paper says that its time depends on the storage, so there a part of it was probably the disk. A vote that waits for a disk has already arrived, and that server does not stand for election any more. We did not test this.
+- Suspected: in our test the 15 ms are only network. The paper explains (section 5.6) that a server must save its vote before it answers, and that the time of a round depends on the storage. So a part of its 15 ms was probably the disk. A vote that waits for a disk has already arrived, and that server does not stand for election any more. We did not test this.
 
 **What we use is slower on purpose.** The default is 150 to 300 ms, as the paper advises, with pre-vote. Three copies had a new leader after 188 ms on average, 279 ms at most (150 trials). The client then finds it by itself. In the kill test the longest silence for a client was between 0.6 and 1.1 seconds, with several kills in a row, sometimes of two copies at once.
 

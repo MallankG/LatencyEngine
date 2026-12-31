@@ -35,6 +35,8 @@ flowchart LR
 
 Two helpers run next to them. `le_snapshot` follows the feed and gives the current books to traders that join late. `le_admin` lets the market operator start and end an auction.
 
+With `--cluster`, three exchanges work as one: see [Three exchanges as one](#three-exchanges-as-one).
+
 Four smaller programs work on files:
 
 | Program | Job |
@@ -43,6 +45,8 @@ Four smaller programs work on files:
 | `le_itch_gen` | Writes a synthetic market data file |
 | `le_itch_cut` | Copies a few stocks out of a day file, for the web page |
 | `le_itch_replay` | Builds all books from a market data file, as fast as possible. Works with real Nasdaq ITCH 5.0 files |
+
+Two programs test the cluster: `le_cluster_sim` runs random stories in made-up time, and `le_cluster_lab` starts real exchanges and kills them.
 
 ## Threads
 
@@ -80,6 +84,8 @@ Rules:
 | [net](../../engine/include/le/net) | Sockets, MoldUDP64, order protocol | itch, match messages |
 | [exchange](../../engine/include/le/exchange) | The exchange, journal, event to ITCH | all above |
 | [trading](../../engine/include/le/trading) | Trader, strategy, risk | all but the exchange itself |
+| [raft](../../engine/include/le/raft) | Raft: elections and the shared list, without clock, file or socket. Also its random test | common |
+| [cluster](../../engine/include/le/cluster) | The exchange as one of several copies: shared state, journal, messages between copies, the client that switches over, the simulation | raft, exchange, net |
 | [demo](../../engine/include/le/demo) | A whole market in one thread and simulated time, for the browser | all without sockets and threads |
 | [baseline](../../engine/include/le/baseline) | Simple reference engine, random order flow | match messages |
 
@@ -178,6 +184,43 @@ If the wish changes while a request is under way, the trader waits for the answe
 - **Stop:** the IO thread stops reading orders. The matching thread finishes what is in the queue. The remaining events are sent. Then the exchange announces the end of the session three times, because UDP can lose packets.
 - **Restart:** with `--recover=1` the exchange runs its old journal through the engine, cuts off a damaged end, cancels the orders nobody asked to keep, publishes the rest again and goes on writing to the same file. See [026](decisions/026-warm-restart.md).
 
+## Three exchanges as one
+
+`le_exchange --cluster=...` starts one copy. Without this option, nothing in this section runs.
+
+```mermaid
+sequenceDiagram
+  participant C as Client
+  participant A as Exchange 1, leads
+  participant B as Exchange 2
+  participant D as Exchange 3
+  C->>A: order, my request 32
+  A->>A: write it as entry 100
+  par
+    A->>B: entry 100
+  and
+    A->>D: entry 100
+  end
+  B->>A: I have everything up to 100
+  Note over A: two of three have it: agreed
+  A->>A: match it
+  A->>C: reply, number 58
+  A-->>B: agreed up to 100
+  Note over B: match it, send nothing
+```
+
+| Part | Job | Code |
+|---|---|---|
+| `raft::Node` | Elections, the shared list, what is agreed | [node.hpp](../../engine/include/le/raft/node.hpp) |
+| `Replica` | What all copies must have in common: books, accounts, request numbers, feed messages | [replica.hpp](../../engine/include/le/cluster/replica.hpp) |
+| `ClusterNode` | Raft, replica and client connections together. Still without sockets | [cluster_node.hpp](../../engine/include/le/cluster/cluster_node.hpp) |
+| `ClusterExchange` | The same with real sockets and a real file, in **one thread** | [cluster_exchange.hpp](../../engine/include/le/cluster/cluster_exchange.hpp) |
+| `ClusterClient` | Finds the leader, and sends again what is missing | [cluster_client.hpp](../../engine/include/le/cluster/cluster_client.hpp) |
+
+When the leader dies: the others hear nothing for 150 to 300 ms, one of them wins an election, writes an entry of its own, and with it learns what is agreed. Then it accepts logins and goes on with the feed at the next number. Listeners that miss something ask any copy, because all have the same history.
+
+The decisions are [032](decisions/032-raft.md) to [039](decisions/039-cluster-in-the-browser.md).
+
 ## The browser version
 
 `frontend/` is a web page that runs this engine without any server. See [030](decisions/030-browser-version.md).
@@ -243,3 +286,4 @@ Each page has the same parts: problem, options, choice, why, what it costs, when
 | 036 | [Copies talk over UDP](decisions/036-copies-talk-over-udp.md) | One packet per message, one thread per copy |
 | 037 | [The feed goes on](decisions/037-the-feed-goes-on.md) | Every copy builds the same feed, only the leader sends it |
 | 038 | [Killing real programs](decisions/038-killing-real-programs.md) | Random kills under load, then every reply is compared |
+| 039 | [Cluster in the browser](decisions/039-cluster-in-the-browser.md) | The same three exchanges in one worker, slowed down |

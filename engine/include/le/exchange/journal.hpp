@@ -137,7 +137,7 @@ public:
     // Records that were written but did not survive. After a power loss there can
     // be more that not even the header knows about.
     std::uint64_t lost() const noexcept { return header_.count > good_ ? header_.count - good_ : 0; }
-    std::span<const JournalRecord> records() const noexcept { return {all(), good_}; }
+    std::span<const JournalRecord> records() const noexcept { return {all(), static_cast<std::size_t>(good_)}; }
 
 private:
     const JournalRecord* all() const noexcept {

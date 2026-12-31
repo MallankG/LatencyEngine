@@ -6,9 +6,9 @@ A small stock exchange and a trading system, written from scratch in C++20 for l
 
 **Try it:** [latencyengine.vercel.app](https://latencyengine.vercel.app). The engine runs inside the page, on made-up markets.
 
-The exchange takes orders over TCP, matches them, and sends every change out over UDP in Nasdaq's ITCH 5.0 format. The trader listens, rebuilds the order book, decides, checks its risk and answers with new orders. Packets get lost on purpose, and the system repairs itself.
+The exchange takes orders over TCP, matches them, and sends every change out over UDP in Nasdaq's ITCH 5.0 format. The trader listens, rebuilds the order book, decides, checks its risk and answers with new orders. Packets get lost on purpose, and the system repairs itself. Three exchanges can also work as one, so that trading goes on when a machine dies.
 
-**Contents:** [Why](#why) · [Features](#features) · [Results](#results) · [In your browser](#in-your-browser) · [Quick start](#quick-start) · [Run each part yourself](#run-each-part-yourself) · [How it works](#how-it-works) · [Testing](#testing) · [Where to look](#where-to-look) · [What I learned](#what-i-learned) · [Known limits](#known-limits) · [License](#license)
+**Contents:** [Why](#why) · [Features](#features) · [Results](#results) · [In your browser](#in-your-browser) · [Quick start](#quick-start) · [Run each part yourself](#run-each-part-yourself) · [Three exchanges as one](#three-exchanges-as-one) · [How it works](#how-it-works) · [Testing](#testing) · [Where to look](#where-to-look) · [What I learned](#what-i-learned) · [Known limits](#known-limits) · [License](#license)
 
 ```mermaid
 flowchart LR
@@ -27,7 +27,7 @@ flowchart LR
 
 ## Why
 
-To learn how low-latency systems really work, by building every part: memory layout, lock-free queues, binary protocols, loss recovery, and honest measurement. It is for learning. It does not connect to any real market, and the strategy makes no claim of profit.
+To learn how low-latency systems really work, by building every part: memory layout, lock-free queues, binary protocols, loss recovery, and honest measurement. The cluster asks the next question: how do machines agree when any of them may die? Raft is written from scratch here, without a library, because its hard parts stay invisible until one gets them wrong. It is for learning. It does not connect to any real market, and the strategy makes no claim of profit.
 
 ## Features
 
@@ -38,6 +38,13 @@ To learn how low-latency systems really work, by building every part: memory lay
 - **Accounts:** login, a rate limit per client, heartbeats, and orders that can survive a disconnect.
 - **Journal:** every command is written to a file. Replaying it gives exactly the same state.
 - **Restart after a crash** from that journal.
+
+**Cluster mode**, off unless switched on
+
+- **Three exchanges keep the same journal** with [Raft](https://raft.github.io/raft.pdf), written from scratch. An order counts when two of three have it. Only then is it matched and answered.
+- **If the leader dies, the others vote in a new one.** Clients switch over by themselves, and the market data goes on where it stopped.
+- **An order that is sent again never trades twice.**
+- **With two of three gone, trading stops.** One copy alone cannot know whether the others are dead or out of reach.
 
 **Market data**
 
@@ -63,6 +70,14 @@ Measured on a shared 4-vCPU cloud machine. Conditions, tails and failures are in
 | Rebuild books from ITCH, 500,000 live orders | 8.0 million messages/s | 1.1 million/s |
 | Pass an item between threads | 9.7 ns | 195 ns (mutex) |
 
+**Cluster mode**, three copies on that same machine, order to reply (half of all orders are faster than this):
+
+| One exchange | Three, not waiting for disks | Three, waiting for the disk on each |
+|---|---|---|
+| 11 µs | 16 to 17 µs | 102 to 111 µs |
+
+After the leader dies, a new one is elected in **188 ms** on average. We also repeated the Raft paper's own crash test, with much shorter waiting times. The paper has 35 ms on average, **we have 78 ms**. [Why, and all other numbers](docs/BENCHMARKS.md#three-exchanges-instead-of-one).
+
 It also replays a **full real Nasdaq trading day** (268.7 million messages, 8,906 stocks) in 30 to 35 seconds with no errors. See [BENCHMARKS.md](docs/BENCHMARKS.md#real-nasdaq-data).
 
 ## In your browser
@@ -70,6 +85,7 @@ It also replays a **full real Nasdaq trading day** (268.7 million messages, 8,90
 The same C++ also runs inside a web page, with no server behind it:
 
 - **Simulator:** trade against simulated traders, and drag your waiting orders in the price chart. A live map shows the messages between exchange and trader: unplug a cable, or switch the exchange off. A short walkthrough and six things to try lead you through it.
+- **Cluster:** three exchanges with the real Raft code, slowed down so that you can watch the messages. Switch one off, and the market goes on.
 - **Nasdaq replay:** plays a market data file message by message. Switch between demo data (a made-up day) and a past Nasdaq day, which you download from Nasdaq and open in the page. Not live.
 - **How it works:** a short tour, and a check that your browser gets exactly the same result as Linux.
 
@@ -198,6 +214,40 @@ FetchContent_MakeAvailable(latencyengine)
 target_link_libraries(my_program PRIVATE le)
 ```
 
+## Three exchanges as one
+
+Each copy gets the same list of addresses and its own number, files and ports. For the very first start add `--new-cluster=1`. This starts all three on one computer:
+
+```bash
+for n in 0 1 2; do
+  ./build/apps/le_exchange --cluster=127.0.0.1:31080,127.0.0.1:31081,127.0.0.1:31082 --node=$n \
+    --new-cluster=1 --journal=copy$n.journal --spin=0 \
+    --tcp=127.0.0.1:3109$n --retransmit=127.0.0.1:3107$n &
+done
+```
+
+Clients get all three addresses and find the leader:
+
+```bash
+./build/apps/le_loadgen --tcp=127.0.0.1:31090,127.0.0.1:31091,127.0.0.1:31092 --seconds=20 &
+```
+
+Kill any of them while it trades. To bring it back, start it again without `--new-cluster=1`:
+
+```bash
+pkill -9 -f -- --node=0
+```
+
+Stop the rest with `pkill -x le_exchange`.
+
+**Two ways to be sure.** By default a copy confirms an order when it is in the memory of that machine. Orders then survive any number of crashed programs, and one machine without power. They do not survive if **all** machines lose power at once. With `--wait-for-disk=1` a copy confirms only what is on its disk. Then nothing is lost even in that case, and each order takes about six times as long.
+
+Or let a program do the killing, at random and under load, and check every reply afterwards:
+
+```bash
+./build/apps/le_cluster_lab --seconds=10
+```
+
 ## How it works
 
 What happens to one order:
@@ -217,16 +267,19 @@ What makes it fast:
 | Threads that never sleep | Waking up a thread costs microseconds |
 | Asking for memory early (prefetching) in the feed handler | It is already in the cache when needed |
 
-Each choice has a page with the other options, the costs, and when it would be wrong: [31 decision records](docs/architecture/README.md#index-of-decisions).
+Each choice has a page with the other options, the costs, and when it would be wrong: [39 decision records](docs/architecture/README.md#index-of-decisions).
 
 ## Testing
 
-279 C++ tests pass with GCC, with Clang, and under the memory checkers (ASan, UBSan) and the thread checker (TSan).
+358 C++ tests pass with GCC, with Clang, and under the memory checkers (ASan, UBSan) and the thread checker (TSan).
 
 | Kind | What it does |
 |---|---|
 | Two engines | A simple second engine gets the same random orders. Every event must be equal |
 | Fuzzing | Random and damaged bytes go into the parsers and the engine |
+| Simulated cluster | Thousands of random runs with crashes, power failures, and messages that are lost, late, doubled or out of order. The same seed repeats a failure exactly. No agreed order may be lost, and all books must be equal |
+| Planted bugs | 14 known mistakes, such as voting twice, are built in on purpose. The tests must notice every one |
+| Real kills | Three real exchanges are killed at random under load. Every reply that a client got must match the surviving journal, once |
 | Whole system | Icebergs, auctions, lost packets and a crash together. All books must agree, and no share or dollar may appear or vanish |
 | Real data | A full Nasdaq day must end with no errors and no orders left over |
 | Web page | A fixed market must give the same result on Linux and in WebAssembly. A real browser clicks through every tab, as a computer and as a phone |
@@ -253,9 +306,9 @@ npm test && npx playwright install chromium && npm run e2e
 
 | Folder | What is in it |
 |---|---|
-| [learning/](learning/README.md) | **Start here to understand the project.** 15 chapters, exercises, and a plan to rebuild it yourself |
+| [learning/](learning/README.md) | **Start here to understand the project.** 16 chapters, exercises, and a plan to rebuild it yourself |
 | [docs/PRD.md](docs/PRD.md) | Requirements, failure cases, and which test proves each requirement |
-| [docs/architecture/](docs/architecture/README.md) | How it fits together, and 31 decision records with the options and tradeoffs |
+| [docs/architecture/](docs/architecture/README.md) | How it fits together, and 39 decision records with the options and tradeoffs |
 | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) | Numbers, and what did not work |
 | `engine/include/le/` | The C++ code. Header-only |
 | `engine/labs/` | 7 tiny programs, each showing one hardware effect |
@@ -270,6 +323,7 @@ npm test && npx playwright install chromium && npm run e2e
 - [id_map.hpp](engine/include/le/memory/id_map.hpp): a hash map that deletes without leaving marks behind.
 - [matching_engine.hpp](engine/include/le/match/matching_engine.hpp): order ids that contain their own memory slot, so no lookup is needed.
 - [test_matching_fuzz.cpp](engine/tests/test_matching_fuzz.cpp): the fast engine and a simple one must agree on every event.
+- [raft/node.hpp](engine/include/le/raft/node.hpp): Raft without a clock, a file or a socket, so that a test can play the whole world around it.
 
 ## What I learned
 
@@ -278,10 +332,13 @@ npm test && npx playwright install chromium && npm run e2e
 - After the code is fast, the kernel's network stack is most of the delay.
 - Code that reads no clock and no random numbers runs the same everywhere, even in a browser.
 - A simple second version is the best test for a complicated first one.
+- A test that never fails proves nothing. With 14 bugs planted on purpose, the first simulation missed three of them.
+- A copy that forgot something it had confirmed is more dangerous than one that is dead.
+- The way of writing to the disk mattered more than the disk: 1,900 µs per order through a mapped file, about 105 µs with plain writes.
 
 ## Known limits
 
-No encryption: login secrets travel as plain text, so use it only on a trusted network. A power loss can lose the newest commands. The kernel bypass was tested on a virtual cable, never on a real network card. The full list is in the [PRD](docs/PRD.md) and [SECURITY.md](docs/SECURITY.md).
+No encryption: login secrets travel as plain text, so use it only on a trusted network. A power loss can lose the newest commands, unless a cluster waits for its disks. In the cluster, the journal is never shortened, a lost disk cannot be replaced while running, and the copies trust each other's addresses. It was tested only as programs on one computer, not on three machines. The kernel bypass was tested on a virtual cable, never on a real network card. The full list is in the [PRD](docs/PRD.md) and [SECURITY.md](docs/SECURITY.md).
 
 ## License
 

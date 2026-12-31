@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { Golden, Opening, ReplayState, Reply, Request, SimCall, SimState } from './types'
+import type { ClusterCall, ClusterState, Golden, Opening, ReplayState, Reply, Request, SimCall, SimState } from './types'
 
 export function useEngine() {
   const worker = useRef<Worker | null>(null)
   const [sim, setSim] = useState<SimState | null>(null)
   const [replay, setReplay] = useState<ReplayState | null>(null)
+  const [cluster, setCluster] = useState<ClusterState | null>(null)
   const [golden, setGolden] = useState<Golden | null>(null)
   const [opening, setOpening] = useState<Opening | null>(null)
   const [fileError, setFileError] = useState('')
@@ -16,6 +17,7 @@ export function useEngine() {
       const r = e.data
       if (r.kind === 'sim') setSim(r.state)
       else if (r.kind === 'replay') setReplay(r.state)
+      else if (r.kind === 'cluster') setCluster(r.state)
       else if (r.kind === 'golden') setGolden(r.result)
       else if (r.kind === 'opening') setOpening(r.progress)
       else if (r.kind === 'opened') setOpening(null)
@@ -38,6 +40,7 @@ export function useEngine() {
     worker.current?.postMessage(r)
   }, [])
   const act = useCallback((...call: SimCall) => send({ kind: 'sim', call }), [send])
-  return { sim, replay, golden, opening, fileError, broken, send, act }
+  const steer = useCallback((...call: ClusterCall) => send({ kind: 'cluster', call }), [send])
+  return { sim, replay, cluster, golden, opening, fileError, broken, send, act, steer }
 }
 export type Engine = ReturnType<typeof useEngine>

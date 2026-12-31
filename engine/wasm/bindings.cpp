@@ -7,6 +7,7 @@
 #include <memory>
 #include <string>
 
+#include "le/demo/cluster_demo.hpp"
 #include "le/demo/golden.hpp"
 #include "le/demo/replay.hpp"
 #include "le/demo/simulator.hpp"
@@ -19,6 +20,7 @@ namespace {
 
 std::unique_ptr<Simulator> sim;
 std::unique_ptr<Replay> rep;
+std::unique_ptr<ClusterDemo> clu;
 std::unique_ptr<itch::Cutter> cutter;
 std::vector<std::uint8_t> kept;  // what the cutter has copied so far
 std::string text;  // the last answer; valid until the next call
@@ -347,6 +349,79 @@ EMSCRIPTEN_KEEPALIVE const char* golden() {
     big("wantDay", kGoldenDay);
     field("wantCash", kGoldenCash);
     text += "}";
+    return text.c_str();
+}
+
+// ------------------------------------------------------------- three exchanges
+EMSCRIPTEN_KEEPALIVE void clu_new(double seed) {
+    clu = std::make_unique<ClusterDemo>(static_cast<std::uint64_t>(seed));
+    clu->step(25 * kSecond);  // open with a leader and some orders
+}
+EMSCRIPTEN_KEEPALIVE void clu_step(double ms) {
+    clu->step(static_cast<std::uint64_t>(std::clamp(ms, 0.0, 1000.0) * 1e6));
+}
+EMSCRIPTEN_KEEPALIVE void clu_power(int machine, int on) {
+    clu->power(static_cast<std::size_t>(std::clamp(machine, 0, 2)), on != 0);
+}
+EMSCRIPTEN_KEEPALIVE void clu_order(int side, double qty, int price) {
+    (void)clu->order(side == 0 ? Side::Buy : Side::Sell, static_cast<Qty>(std::clamp(qty, 1.0, 1e6)), price);
+}
+EMSCRIPTEN_KEEPALIVE const char* clu_state() {
+    text = "{";
+    field("time", seconds(clu->now()));
+    field("leader", clu->leader());
+    field("silent", seconds(clu->silence()));
+    field("messages", clu->feed_messages());
+    field("asked", clu->feed_asked());
+    field("again", clu->sent_again());
+    key("machines");
+    text += '[';
+    for (std::size_t i = 0; i < ClusterDemo::kMachines; ++i) {
+        if (i != 0) text += ',';
+        text += '{';
+        const auto* n = clu->node(i);
+        field("up", n != nullptr);
+        field("leading", n != nullptr && n->raft().leading());
+        field("ready", n != nullptr && n->ready());
+        field("term", clu->disk(i).term());
+        field("journal", clu->disk(i).last());
+        field("agreed", n ? n->raft().commit() : 0);
+        field("applied", n ? n->replica().applied() : 0);
+        field("resting", n ? n->replica().engine().pool().live() : 0U);
+        key("same");
+        text += '[';
+        for (std::size_t j = 0; j < ClusterDemo::kMachines; ++j) {
+            if (j != 0) text += ',';
+            num(n && clu->is_up(j) ? clu->same_books(i, j) : -1);
+        }
+        text += "]}";
+    }
+    text += ']';
+    key("moving");
+    text += '[';
+    for (const auto& m : clu->moving())
+        row({static_cast<double>(m.from), static_cast<double>(m.to),
+             static_cast<double>(clu->now() - m.start) / static_cast<double>(m.end - m.start),
+             static_cast<double>(m.kind)});
+    text += ']';
+    key("orders");
+    text += '[';
+    int left = 12;
+    for (auto o = clu->my_orders().rbegin(); o != clu->my_orders().rend() && left-- > 0; ++o)
+        row({static_cast<double>(o->token), static_cast<double>(o->side == Side::Sell), static_cast<double>(o->price),
+             static_cast<double>(o->qty), static_cast<double>(o->filled), static_cast<double>(o->state),
+             static_cast<double>(o->answers)});
+    text += ']';
+    key("news");
+    text += '[';
+    for (auto n = clu->news().rbegin(); n != clu->news().rend(); ++n)
+        row({static_cast<double>(n->no), seconds(n->at), static_cast<double>(n->what), static_cast<double>(n->machine),
+             static_cast<double>(n->term)});
+    text += ']';
+    key("market");
+    text += '{';
+    market(clu->view(), locate_of(0));
+    text += "}}";
     return text.c_str();
 }
 }
