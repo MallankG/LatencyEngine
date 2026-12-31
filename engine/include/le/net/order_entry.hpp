@@ -294,6 +294,7 @@ struct Credentials {
 // Client side of the protocol. Used by the trader, the tools and tests.
 class OrderClient {
 public:
+    using Address = Endpoint;
     OrderClient() = default;  // not connected
     // Connects and sends the login. The answer comes in through poll().
     OrderClient(const Endpoint& exchange, const Credentials& who)

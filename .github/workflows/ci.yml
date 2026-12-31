@@ -44,7 +44,7 @@ jobs:
     env:
       CXX: ${{ matrix.cxx }}
       # These use network ports, threads or time limits, so each of them runs alone.
-      ALONE: ^(Clock|Thread|Spsc|Socket|System|TraderScript|WholeSystem|Accounts|EngineEvents|Heartbeat|Login|Operator|RateLimit|Snapshot|Recovery|Xdp)\.
+      ALONE: ^(Clock|Thread|Spsc|Socket|System|TraderScript|WholeSystem|Accounts|EngineEvents|Heartbeat|Login|Operator|RateLimit|Snapshot|Recovery|Xdp|ClusterNet|ClusterSystem|ClusterKill)\.
     steps:
       - uses: actions/checkout@v7
         with:

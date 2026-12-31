@@ -1,0 +1,24 @@
+== cluster_bench.sh ==
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz | 4 vCPUs, all programs on this machine | gcc 13.3.0
+
+5000 orders/s for 4 s, order sent -> reply received, in ns
+                                      samples       p50       p90       p99     p99.9         max
+one exchange, journal                          20000     10483     13592     24746     58514      275061
+cluster, not waiting for disks                 20000     16579     19748     29988    440809     2297805
+cluster, waiting for disks                     20000    102400    168717    881619   3682517     5949195
+cluster, 25 us between copies                  20000     64853     69242     87771    308176     1154592
+cluster, 250 us between copies                 19999    518828    522729    612452   2012899     3733097
+one exchange, journal                          20000     11215     13287     23283    191147     1178280
+cluster, not waiting for disks                 20000     17188     21211     38522    267216     1813692
+cluster, waiting for disks                     19999    103863    177494    784095   2028506     3104591
+cluster, 25 us between copies                  20000     65828     86796    167741   1591596     2900134
+cluster, 250 us between copies                 20000    518829    518829    542234   1513576     3204268
+one exchange, journal                          20000     11032     14080     23649     78994      366057
+cluster, not waiting for disks                 20000     16335     21211     40472   1365341     2730213
+cluster, waiting for disks                     20000    111177    188221   2512225  19972971    23693894
+one exchange, journal                          20000     10849     13714     22552    115566     1255621
+cluster, not waiting for disks                 20000     16335     19261     27794     67779      218977
+cluster, waiting for disks                     20000    103863    183345   1022054   2137732     2500392
+one exchange, journal                          20000     10849     13653     27916    468116     3425989
+cluster, not waiting for disks                 20000     15542     18529     24015     52663      233525
+cluster, waiting for disks                     19998    110202    331582  12545519  25590363    29105110

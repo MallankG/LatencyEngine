@@ -20,7 +20,7 @@ struct LateRig {
         // Reserve a retransmit port: the service must know it before the exchange starts.
         cfg.retransmit.port = retransmit_port = net::local_port(net::udp_receiver({"127.0.0.1", 0}));
         sc.feed_a = sc.feed_b = {"127.0.0.1", 0};
-        sc.retransmit = cfg.retransmit;
+        sc.retransmit = {cfg.retransmit};
         sc.max_orders = 20'000;
         sc.min_interval_ns = 1'000'000;
         service = std::make_unique<SnapshotServer>(sc);

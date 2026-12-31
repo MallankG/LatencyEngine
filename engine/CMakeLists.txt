@@ -72,6 +72,14 @@ if(BUILD_TESTING)
   add_executable(le_tests ${test_sources})
   target_link_libraries(le_tests PRIVATE le GTest::gtest_main)
   gtest_discover_tests(le_tests DISCOVERY_TIMEOUT 60 PROPERTIES TIMEOUT 300)
+  # Real programs, killed at random. Both ways to treat the disk.
+  foreach(disk 0 1)
+    add_test(NAME ClusterKill.WaitForDisk${disk}
+      COMMAND le_cluster_lab --mode=kill --seconds=8 --rate=2000 --wait-for-disk=${disk})
+    set_tests_properties(ClusterKill.WaitForDisk${disk} PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+  endforeach()
+  add_test(NAME ClusterKill.Election COMMAND le_cluster_lab --mode=election --trials=20)
+  set_tests_properties(ClusterKill.Election PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
 endif()
 
 if(LE_FUZZ)
