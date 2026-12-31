@@ -167,7 +167,7 @@ export function Cluster({ engine }: { engine: Engine }) {
         </div>
         <div className="mt-px grid gap-px lg:grid-cols-3">
           <Panel title="Order book of a trader"><Book bids={market.bids} asks={market.asks} maker={{}} mine={own} /></Panel>
-          <Panel title="Latest trades"><Trades prints={market.prints} /></Panel>
+          <Panel title="Latest trades" className="lg:flex lg:flex-col [&>:last-child]:relative [&>:last-child]:grow"><Trades prints={market.prints} fill /></Panel>
           <Panel title="What happened">
             <dl className="facts mb-3">
               <div><dt>Market data messages, no number missing</dt><dd className="num">{count(c.messages)}</dd></div>

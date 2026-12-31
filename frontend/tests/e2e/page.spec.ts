@@ -291,6 +291,11 @@ test('switch off the leader, and the market goes on', async ({ page }) => {
   await page.goto('/#cluster')
   const status = page.getByRole('status', { name: 'State of the cluster' })
   await expect(status).toContainText('the other two have the same journal')
+  // Next to the order book, the list of trades uses the whole height.
+  const list = (await page.getByLabel('Latest trades').last().boundingBox())!
+  const box = (await panel(page, 'Latest trades').first().boundingBox())!
+  expect(box.y + box.height - (list.y + list.height)).toBeLessThan(24)
+  expect(list.height).toBeGreaterThan(300)
   const leader = Number((await status.textContent())!.match(/Exchange (\d) leads/)![1])
   await panel(page, 'Your orders').getByRole('button', { name: /^Buy 100/ }).click()
   await page.getByRole('button', { name: `Switch off Exchange ${leader}` }).click()
