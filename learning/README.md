@@ -32,8 +32,6 @@ You own the project once you can rebuild a part with the file closed. [rebuild-i
 | 14 | [Skipping the kernel](14-skipping-the-kernel.md) | Kernel bypass with AF_XDP | `xdp_bench.sh` |
 | 15 | [The same code in a browser](15-the-same-code-in-a-browser.md) | WebAssembly, simulated time, proving that two builds agree | The web page |
 
-Before interviews: [interview.md](interview.md) has questions about this project with short answers.
-
 ## Run the labs
 
 The C++ is in the `engine/` folder. All commands in this course run there:

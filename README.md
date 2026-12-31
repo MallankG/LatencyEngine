@@ -253,7 +253,7 @@ npm test && npx playwright install chromium && npm run e2e
 
 | Folder | What is in it |
 |---|---|
-| [learning/](learning/README.md) | **Start here to understand the project.** 15 chapters, exercises, [interview questions](learning/interview.md), and a plan to rebuild it yourself |
+| [learning/](learning/README.md) | **Start here to understand the project.** 15 chapters, exercises, and a plan to rebuild it yourself |
 | [docs/PRD.md](docs/PRD.md) | Requirements, failure cases, and which test proves each requirement |
 | [docs/architecture/](docs/architecture/README.md) | How it fits together, and 31 decision records with the options and tradeoffs |
 | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) | Numbers, and what did not work |
