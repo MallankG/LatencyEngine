@@ -74,9 +74,9 @@ Measured on a shared 4-vCPU cloud machine. Conditions, tails and failures are in
 
 | One exchange | Three, not waiting for disks | Three, waiting for the disk on each |
 |---|---|---|
-| 11 µs | 16 to 17 µs | 102 to 111 µs |
+| 11 µs | 17 µs | 95 to 106 µs |
 
-After the leader dies, a new one is elected in **188 ms** on average. We also repeated the Raft paper's own crash test, with much shorter waiting times. The paper has 35 ms on average, **we have 78 ms**. [Why, and all other numbers](docs/BENCHMARKS.md#three-exchanges-instead-of-one).
+After the leader dies, a new one is elected in **186 ms** on average. We also repeated the Raft paper's own crash test, with much shorter waiting times. The paper has 35 ms on average, **we have 80 ms**. [Why, and all other numbers](docs/BENCHMARKS.md#three-exchanges-instead-of-one).
 
 It also replays a **full real Nasdaq trading day** (268.7 million messages, 8,906 stocks) in 30 to 35 seconds with no errors. See [BENCHMARKS.md](docs/BENCHMARKS.md#real-nasdaq-data).
 
@@ -271,7 +271,7 @@ Each choice has a page with the other options, the costs, and when it would be w
 
 ## Testing
 
-358 C++ tests pass with GCC, with Clang, and under the memory checkers (ASan, UBSan) and the thread checker (TSan).
+359 C++ tests pass with GCC, with Clang, and under the memory checkers (ASan, UBSan) and the thread checker (TSan).
 
 | Kind | What it does |
 |---|---|
@@ -333,6 +333,7 @@ npm test && npx playwright install chromium && npm run e2e
 - Code that reads no clock and no random numbers runs the same everywhere, even in a browser.
 - A simple second version is the best test for a complicated first one.
 - A test that never fails proves nothing. With 14 bugs planted on purpose, the first simulation missed three of them.
+- Rare bugs need many runs. The simulation found a real mistake in the Raft code only after about 2,000 runs: one copy could stay behind forever.
 - A copy that forgot something it had confirmed is more dangerous than one that is dead.
 - The way of writing to the disk mattered more than the disk: 1,900 µs per order through a mapped file, about 105 µs with plain writes.
 

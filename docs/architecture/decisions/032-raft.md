@@ -45,7 +45,7 @@ Details that the paper leaves to the reader, and what we do:
 
 - **Pre-vote.** Before a copy starts an election, it asks whether it could win one. So a copy with a bad cable does not disturb the others each time it comes back.
 - **A leader without followers steps down.** Otherwise it would keep its clients waiting while the others already trade under a new leader.
-- **Many entries on the way at once.** The leader does not wait for one answer before it sends the next part. It goes back only once for each loss, not once for each refused message.
+- **Many entries on the way at once.** The leader does not wait for one answer before it sends the next part. It goes back only once for each loss, not once for each refused message. After an election it may have to search for the place where the two lists agree, and does that one message at a time. A first version did not, and got stuck ([033](033-simulated-cluster.md)).
 - **Cluster mode is a program option.** Without it, not one line of this runs, and the numbers in the [benchmarks](../../BENCHMARKS.md) stay as they are.
 
 ## Why

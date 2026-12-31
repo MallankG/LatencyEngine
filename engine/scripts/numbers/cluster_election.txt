@@ -2,38 +2,38 @@
 cpu: Intel(R) Xeon(R) Processor @ 2.10GHz | 4 vCPUs, all copies on this machine | gcc 13.3.0
 
 5 copies, waiting times 12 to 24 ms, heartbeat every 6 ms, 15.0 ms there and back, some copies lack entries, pre-vote off
-crash -> new leader                 1000 trials  average   78.0 ms  half   66.6  99%  230.7  longest  436.9
-crash -> takes orders again         1000 trials  average  199.1 ms  half  172.0  99%  578.8  longest  827.6
-leaders voted out again before the next kill: 2315
+crash -> new leader                 1000 trials  average   80.2 ms  half   68.7  99%  257.9  longest  341.3
+crash -> takes orders again         1000 trials  average  184.1 ms  half  155.2  99%  591.4  longest  961.6
+leaders voted out again before the next kill: 2237
 5 copies, waiting times 12 to 24 ms, heartbeat every 6 ms, 0.0 ms there and back, some copies lack entries, pre-vote off
-crash -> new leader                 1000 trials  average   15.1 ms  half   14.5  99%   31.2  longest   46.9
-crash -> takes orders again         1000 trials  average   19.8 ms  half   19.5  99%   35.9  longest   47.0
+crash -> new leader                 1000 trials  average   15.4 ms  half   14.8  99%   32.8  longest   48.2
+crash -> takes orders again         1000 trials  average   15.5 ms  half   14.9  99%   32.9  longest   48.2
 leaders voted out again before the next kill: 0
 5 copies, waiting times 12 to 24 ms, heartbeat every 6 ms, 15.0 ms there and back, some copies lack entries, pre-vote on
-crash -> new leader                  300 trials  average   54.9 ms  half   45.1  99%  130.0  longest  153.2
-crash -> takes orders again          300 trials  average   88.3 ms  half   77.1  99%  161.5  longest  183.8
+crash -> new leader                  300 trials  average   54.2 ms  half   45.6  99%  130.5  longest  219.4
+crash -> takes orders again          300 trials  average   84.9 ms  half   76.5  99%  161.5  longest  250.0
 leaders voted out again before the next kill: 0
 5 copies, waiting times 150 to 300 ms, heartbeat every 75 ms, 15.0 ms there and back, some copies lack entries, pre-vote off
-crash -> new leader                  150 trials  average  213.6 ms  half  190.8  99%  503.3  longest  526.3
-crash -> takes orders again          150 trials  average  244.3 ms  half  221.2  99%  532.7  longest  557.0
+crash -> new leader                  150 trials  average  199.3 ms  half  183.5  99%  421.5  longest  425.6
+crash -> takes orders again          150 trials  average  230.0 ms  half  213.9  99%  450.9  longest  456.1
 leaders voted out again before the next kill: 0
 3 copies, waiting times 150 to 300 ms, heartbeat every 75 ms, 0.0 ms there and back, some copies lack entries, pre-vote on
-crash -> new leader                  150 trials  average  188.5 ms  half  189.8  99%  278.6  longest  278.6
-crash -> takes orders again          150 trials  average  188.6 ms  half  189.8  99%  278.7  longest  278.7
+crash -> new leader                  150 trials  average  186.4 ms  half  185.6  99%  286.0  longest  286.0
+crash -> takes orders again          150 trials  average  186.5 ms  half  185.6  99%  286.1  longest  286.1
 leaders voted out again before the next kill: 0
 5 copies, waiting times 12 to 24 ms, heartbeat every 6 ms, 1.0 ms there and back, some copies lack entries, pre-vote off
-crash -> new leader                  300 trials  average   16.9 ms  half   15.7  99%   34.6  longest   40.1
-crash -> takes orders again          300 trials  average   20.4 ms  half   19.5  99%   38.8  longest   42.7
+crash -> new leader                  300 trials  average   16.3 ms  half   15.3  99%   35.9  longest   44.1
+crash -> takes orders again          300 trials  average   18.9 ms  half   18.0  99%   38.5  longest   46.7
 leaders voted out again before the next kill: 0
 5 copies, waiting times 12 to 24 ms, heartbeat every 6 ms, 2.5 ms there and back, some copies lack entries, pre-vote off
-crash -> new leader                  300 trials  average   18.9 ms  half   16.7  99%   47.7  longest   61.8
-crash -> takes orders again          300 trials  average   25.4 ms  half   22.9  99%   59.0  longest   67.4
+crash -> new leader                  300 trials  average   18.3 ms  half   16.3  99%   45.1  longest   52.7
+crash -> takes orders again          300 trials  average   23.9 ms  half   21.9  99%   50.9  longest   58.4
 leaders voted out again before the next kill: 0
 5 copies, waiting times 12 to 24 ms, heartbeat every 6 ms, 5.0 ms there and back, some copies lack entries, pre-vote off
-crash -> new leader                  300 trials  average   25.7 ms  half   21.4  99%   63.4  longest   77.6
-crash -> takes orders again          300 trials  average   37.3 ms  half   33.3  99%   79.7  longest   88.3
+crash -> new leader                  300 trials  average   26.1 ms  half   20.7  99%   79.7  longest  147.3
+crash -> takes orders again          300 trials  average   36.8 ms  half   31.3  99%   90.2  longest  157.9
 leaders voted out again before the next kill: 0
 5 copies, waiting times 12 to 24 ms, heartbeat every 6 ms, 10.0 ms there and back, some copies lack entries, pre-vote off
-crash -> new leader                  300 trials  average   45.9 ms  half   39.1  99%  127.4  longest  242.6
-crash -> takes orders again          300 trials  average   70.4 ms  half   63.2  99%  151.0  longest  263.3
-leaders voted out again before the next kill: 45
+crash -> new leader                  300 trials  average   43.8 ms  half   36.4  99%  140.5  longest  203.3
+crash -> takes orders again          300 trials  average   67.0 ms  half   59.0  99%  186.6  longest  306.6
+leaders voted out again before the next kill: 58

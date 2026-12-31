@@ -158,6 +158,8 @@ private:
         Index match = 0;   // the follower surely has everything up to here
         std::uint64_t sent = 0;     // Append messages so far
         std::uint64_t back_at = 0;  // `sent` when we last went back
+        bool searching = false;     // it refused: find where our lists agree, one message at a time
+        bool asked = false;         // searching: a message is on its way
         Time heard = 0;
     };
 
@@ -300,6 +302,12 @@ private:
     }
     LE_INLINE void replicate(NodeId n) {
         Peer& p = peers_[n];
+        if (LE_UNLIKELY(p.searching)) {
+            // `next` stays where it is. A lost message is no problem: heartbeats ask the same.
+            if (p.asked || p.next > log_.last()) return;
+            p.asked = true;
+            return append_to(n, static_cast<std::uint32_t>(std::min<Index>(log_.last() - p.next + 1, cfg_.max_entries)));
+        }
         // Do not wait for one answer before sending the next part ("pipelining").
         while (p.next <= log_.last() && p.next <= p.match + cfg_.window) {
             const Index left = std::min(log_.last(), p.match + cfg_.window) - p.next + 1;
@@ -325,13 +333,20 @@ private:
         if (m.ok) {
             // Never above our own end: a broken follower must not make us read there.
             p.match = std::max(p.match, std::min(m.index, log_.last()));
-            p.next = std::max(p.next, p.match + 1);
+            p.next = p.searching ? p.match + 1 : std::max(p.next, p.match + 1);
+            p.searching = false;
             return count_copies();
         }
         // One lost message makes the follower refuse every one behind it. React to
         // the first refusal only, or the same entries would go out many times.
         if (m.echo <= p.back_at) return;
         p.back_at = p.sent;
+        // If the hint is a guess, go on one at a time. Many at once bring many refusals
+        // with different guesses, and if they arrive out of order we could go back too
+        // little, again and again, forever. One at a time, each takes us further back.
+        // If the follower knows (a message was only lost or late), nothing has to slow down.
+        p.searching = m.index != 0 && m.commit != m.index;
+        p.asked = false;
         p.next = std::min(p.next, m.index + 1);
         // After a power failure the follower may have less than it once told us.
         p.match = std::min(p.match, m.index);
@@ -372,7 +387,9 @@ private:
         if (hole || (kBug != Bug::SkipMatchCheck && term_at(m.index) != m.log_term)) {
             reject_ = true;
             hint_ = log_.last();
-            if (!hole) {  // skip the whole term we disagree about, not one entry per message
+            if (verified_ > 0) {  // we have compared with this leader before: no need to guess
+                hint_ = verified_;
+            } else if (!hole) {  // skip the whole term we disagree about, not one entry per message
                 hint_ = m.index - 1;
                 while (hint_ > commit_ && term_at(hint_) == term_at(m.index)) --hint_;
             }
@@ -407,6 +424,7 @@ private:
         Message r = to(static_cast<NodeId>(leader_), Kind::AppendReply);
         r.ok = !reject_;
         r.index = reject_ ? hint_ : std::min(verified_, safe);
+        r.commit = verified_;  // so the leader sees whether the hint is a guess
         r.echo = echo_;
         reject_ = false;
         host_.send(r, nullptr);

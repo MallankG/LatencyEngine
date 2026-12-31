@@ -61,6 +61,18 @@ Our first simulation ran the whole exchange, and three planted bugs went unnotic
 
 The planted bugs also found a mistake in the referee. Rule 2 first said that a new leader has *every* agreed entry. One run in 5,000 broke it with correct code: late votes made somebody leader of an **old** term. That is allowed and harmless, because nobody follows such a leader. The paper promises it only for later terms, and now the rule says so.
 
+### A real bug, found once in 2,000 runs
+
+The planted bugs were all noticed, and the first thousands of runs passed. Then 2 runs of 4,000 ended with "the cluster did not settle". The same seeds failed in the same way each time, so the cause could be read from the messages:
+
+1. A new leader sends many entries at once to a follower that still has leftovers from an old leader.
+2. The follower refuses all of them. Each refusal says where to try next, and that is a guess.
+3. The refusals arrive in another order. The leader takes the wrong guess and sends everything again, and gets the same mix of refusals.
+
+This went on forever. No agreed order was lost, but one copy never caught up, so the cluster had one spare less, and nobody was told. Now a refusal also says how far the two lists were compared. If the follower only guesses, the leader sends **one message at a time** until they agree. `Raft.AFollowerWithLeftoversCatchesUpInAnyOrder` repeats the case. After that, 12,000 new runs passed.
+
+The first repair was right but slow: it searched after every message that was late, so copies that came back needed longer to catch up. The simulation did not notice, because it checks what is true and not how long it takes. The kill test ([038](038-killing-real-programs.md)) did.
+
 ## What it costs us
 
 - The code must never look at a clock or a file by itself. Everything has to be passed in.

@@ -62,7 +62,9 @@ struct Message {  // followed by `count` entries
     // AppendReply: ok = "I have the same as you up to here", else "try after this one".
     // RecoverTell: the leader's last entry.
     Index index = 0;
-    Index commit = 0;           // Append: agreed up to here
+    // Append: agreed up to here. AppendReply: compared up to here, so if this equals
+    // `index`, a refusal is not a guess.
+    Index commit = 0;
     std::uint64_t echo = 0;     // Append, RecoverAsk: comes back in the reply
     std::uint64_t cluster = 0;  // fingerprint of the settings. The program fills it in
 };

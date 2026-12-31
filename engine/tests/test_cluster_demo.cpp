@@ -24,7 +24,7 @@ TEST(ClusterDemo, TheMarketGoesOnWithoutTheLeader) {
         ASSERT_GE(first, 0);
         EXPECT_GT(d.view().stocks().at(0).volume, 0U);
         d.power(static_cast<std::size_t>(first), false);
-        d.step(12 * kSec);
+        d.step(30 * kSec);  // mostly 4, but split votes can take some rounds
         ASSERT_GE(d.leader(), 0) << "seed " << seed;
         EXPECT_NE(d.leader(), first);
         const std::uint64_t before = d.feed_messages();
@@ -53,14 +53,14 @@ TEST(ClusterDemo, OneAloneStopsAndTwoGoOn) {
     EXPECT_EQ(d.feed_messages(), before);
     EXPECT_EQ(d.my_orders().back().state, 0);
     d.power((last + 1) % 3, true);
-    d.step(12 * kSec);
+    d.step(30 * kSec);
     EXPECT_GE(d.leader(), 0);
     EXPECT_EQ(d.my_orders().back().state, 1);
     // All three off and on again: the disks have everything.
     for (std::size_t i = 0; i < 3; ++i) d.power(i, false);
     d.step(5 * kSec);
     for (std::size_t i = 0; i < 3; ++i) d.power(i, true);
-    d.step(15 * kSec);
+    d.step(30 * kSec);
     EXPECT_GE(d.leader(), 0);
     expect_same_books(d);
     EXPECT_GT(d.feed_messages(), before);

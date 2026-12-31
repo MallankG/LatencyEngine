@@ -17,7 +17,7 @@
 
 The last one. [cluster_demo.hpp](../../../engine/include/le/demo/cluster_demo.hpp) puts three `ClusterNode` objects around a made-up network. It is the same class that `le_exchange --cluster` runs, with the same Raft code and the same numbered orders. The visitor's orders go through the same `ClientSession` as those of a real client.
 
-What is changed is the speed. A message between two exchanges takes 0.18 seconds, and an exchange waits 1.5 to 3 seconds before it asks for votes. The panel says that it is slowed down.
+What is changed is the speed. A message between two exchanges takes 0.18 seconds, and an exchange waits 1.2 to 4 seconds before it asks for votes. The panel says that it is slowed down.
 
 - **The squares on the lines are real messages**: orders for the journal, confirmations and votes. Each one is drawn where it is at that moment.
 - **"Book compared" is a real comparison.** The page compares the books of two exchanges whenever both have applied the same number of entries.
