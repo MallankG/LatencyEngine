@@ -24,6 +24,8 @@ Low-latency ideas are often taught one at a time: a queue here, a cache trick th
 | Prove that a run can be repeated exactly | `le_exchange --journal=...`, then `le_journal_replay` |
 | See what happens when packets are lost | `le_exchange --drop-a=... --drop-b=...` |
 | Start again after a crash, with the same orders | `le_exchange --recover=1` |
+| Go on trading when a machine dies | `le_exchange --cluster=...`, three times |
+| Try that under random crashes | `le_cluster_sim`, `le_cluster_lab` |
 | Join late without reading the whole day | `le_snapshot`, then `le_trader --snapshot=...` |
 | Run an auction | `le_admin` |
 | Learn one hardware effect at a time | The programs in `engine/labs/` and the [learning folder](../learning/README.md) |

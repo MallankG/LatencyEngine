@@ -36,7 +36,7 @@ The command is saved before it is processed. So there is never a trade without a
 
 ## What it costs us
 
-- **Power loss can lose the newest commands**, even ones that clients already got replies for. We say this openly. Real exchanges replicate to other machines first.
+- **Power loss can lose the newest commands**, even ones that clients already got replies for. We say this openly. Real exchanges replicate to other machines first. So does our cluster mode ([032](032-raft.md)).
 - After the kernel writes a page to disk, the next write to that page can cause a small page fault. The kernel may also make us wait while the write is in progress. So the journal adds some tail latency.
 - Fixed capacity. When it is used up, trading stops and only cancels work.
 - After a power loss, the count may have reached the disk before the commands it counts. So each record has a sequence number and a checksum (added with [026](026-warm-restart.md)), and a damaged end is noticed.

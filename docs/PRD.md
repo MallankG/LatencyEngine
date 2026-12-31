@@ -49,6 +49,7 @@ It is easy to read about the techniques: lock-free queues, cache-friendly data, 
 | G4 | Recovery from lost packets, broken clients and a crashed process |
 | G5 | Runs that can be repeated exactly |
 | G6 | Code and documents that a programmer without systems experience can learn from |
+| G7 | Optional: three exchanges that act as one, so that trading goes on when a machine dies |
 
 ### Non-goals
 
@@ -57,7 +58,7 @@ It is easy to read about the techniques: lock-free queues, cache-friendly data, 
 | Trading real money, or connecting to a real exchange | Needs certification, supervision and legal review |
 | A profitable strategy | The strategy is only there to use the system |
 | Login, encryption, use on an open network | See [SECURITY.md](SECURITY.md) |
-| Surviving a power loss without losing anything | Needs a second machine or waiting for the disk. See [015](architecture/decisions/015-mmap-journal.md) |
+| Surviving a power loss without losing anything, with **one** exchange | Needs more machines: the cluster mode. See [035](architecture/decisions/035-waiting-for-the-disk.md) |
 | Stop orders, fees, clearing | More rules, no new systems ideas |
 | Windows, macOS, 32-bit or big-endian machines | The code uses Linux calls and little-endian layouts. Other systems can use the Dockerfile |
 
@@ -106,6 +107,10 @@ It is easy to read about the techniques: lock-free queues, cache-friendly data, 
 | Multicast | Send one packet, and the network delivers it to everyone who asked for it |
 | Sequence number | A counter on each message, so that a receiver can see what is missing |
 | Gap | One or more missing sequence numbers |
+| Copy | One of the exchanges of a cluster. All keep the same journal and the same books |
+| Leader | The copy that takes orders and answers. The others follow |
+| Term | The number of an election. Each term has at most one leader |
+| Agreed | On more than half of the copies, so that no later leader can lack it. The Raft paper says "committed" |
 
 ## 5. Functional requirements
 
@@ -179,6 +184,20 @@ It is easy to read about the techniques: lock-free queues, cache-friendly data, 
 | FR-32 | By default, refuse a journal file that is damaged, cut short, or from another version. Never overwrite an existing one |
 | FR-33 | Generate a synthetic ITCH file, and replay any uncompressed ITCH 5.0 file in Nasdaq's format (2-byte length before each message) |
 | FR-34 | Generate load on a fixed schedule and report the round-trip time as percentiles |
+
+### 5.6 Cluster mode
+
+Off unless `--cluster` is given.
+
+| ID | Requirement |
+|---|---|
+| FR-45 | Three exchange programs (or any odd number up to 7) keep the same journal. A command is matched and answered only when more than half of them have it ([032](architecture/decisions/032-raft.md)) |
+| FR-46 | When the leader dies, the others elect a new one without a person. No command that got a reply is lost |
+| FR-47 | Without a majority, stop trading |
+| FR-48 | An order that a client sends again after a takeover counts once, and the client gets every reply once ([034](architecture/decisions/034-exactly-once.md)) |
+| FR-49 | Market data goes on in the same session with the next number, whoever leads ([037](architecture/decisions/037-the-feed-goes-on.md)) |
+| FR-50 | Offer both: confirm at once, or confirm when the disk has it. Votes always wait for the disk ([035](architecture/decisions/035-waiting-for-the-disk.md)) |
+| FR-51 | A copy that lost entries in a power failure has no vote until it has them back |
 
 ## 6. Non-functional requirements
 
@@ -299,6 +318,13 @@ A header page of 4,096 bytes, then one 64-byte record after another: a 48-byte `
 | F17 | The disk is full at startup | The exchange refuses to start |
 | F18 | The exchange process crashes | The journal keeps every command that was appended. Start it again with `--recover=1`: the books come back. Orders of accounts that did not ask to keep them are cancelled |
 | F19 | The machine loses power | The newest commands may be lost. Checksums find the damaged end, and `--recover=1` goes on from the last good command |
+| F23 | Cluster: a follower dies | Trading goes on. When it comes back, it gets what it missed |
+| F24 | Cluster: the leader dies | Nobody trades until a new leader is elected and clients have found it. Clients send unanswered requests again. Nothing is lost, nothing counts twice |
+| F25 | Cluster: two of three die | Trading stops. It goes on when one of them is back |
+| F26 | Cluster: the network between the copies is cut | The side with two goes on. The other one stops |
+| F27 | Cluster: one machine loses power | Nothing is lost. The copy has no vote until a leader has given it the missing entries |
+| F28 | Cluster: all machines lose power together | With `--wait-for-disk=1` nothing is lost. Without it, the newest orders may be missing, and the cluster waits for a person to start it with `--accept-loss=1` |
+| F29 | Cluster: a disk is lost for good | That copy cannot come back in this version. The other two go on, but a second failure then stops trading |
 | F20 | The trader loses its order connection | It sets the kill switch and stops. Its last fills may be unknown, so its position is uncertain |
 | F21 | A fill and a replace or cancel cross each other | The trader gets the fill first, then the reject. It keeps the right position and the right count of open shares |
 | F22 | The trader's book has no room left, or the feed contradicts it | The trader sets the kill switch, cancels its quotes and `le_trader` prints why. It does not start again by itself |
@@ -396,6 +422,11 @@ A name like `Matching.*` means all tests in that group.
 | FR-32 | `Journal.TruncatedFilesAreRefused`, `Journal.EveryCorruptHeaderFieldIsNoticed`, `Journal.NeverOverwritesAnExistingFile` |
 | FR-33 | By hand: `le_itch_gen`, then `le_itch_replay`. "Unreadable", "unknown order" and "inconsistent" must all be 0 |
 | FR-34 | By hand: `le_loadgen`, also part of `engine/scripts/demo.sh` |
+| FR-45, FR-46 | `Raft.*`, `RaftRandom`, `RaftBugs.*`, `ClusterRandom`, `ClusterBugs.*`, `ClusterKill.*` |
+| FR-47 | `Raft.ALeaderWithoutFollowersStepsDown`, `ClusterSystem.WithOneCopyLeftTradingStops` |
+| FR-48 | `Replica.ARepeatedRequestTradesOnce`, `ClusterSession.*`, `ClusterKill.*` |
+| FR-49 | `ClusterSystem.TheMarketMakerTradesOnAcrossATakeover`, `ClusterKill.*` |
+| FR-50, FR-51 | `ClusterFile.*`, `Raft.NoVoiceUntilTheLostEntriesAreBack`, `RaftBugs.AckBeforeDisk`, `RaftBugs.VoteAfterLoss` |
 | NFR-1 | `bench_match`, `bench_itch`, `bench_queue`, and the tables printed by `le_trader`, `le_exchange` and `le_loadgen` |
 | NFR-2 | Compare p99.9 and max in the same tables, pinned and not pinned |
 | NFR-4 | Review of the code, plus counting page faults with `perf stat`. There is no automatic test |
@@ -420,6 +451,7 @@ A name like `Matching.*` means all tests in that group.
 | M4 | Hardening | Sanitizers and fuzzers run clean in CI |
 | M5 | Measurement | BENCHMARKS.md is complete, with conditions and a comparison with the baseline |
 | M6 | Teaching | Learning chapters, labs and decision pages match the code |
+| M7 | Cluster | Every planted bug is noticed, and `ClusterKill.*` passes with real programs |
 
 ## 12. Risks
 
@@ -445,10 +477,11 @@ A name like `Matching.*` means all tests in that group.
 | Order size | 1,000,000 shares | `kMaxOrderQty` |
 | Price | $200,000 | ITCH maximum |
 | Journal | 4,194,304 commands (default) | `--journal-capacity` |
+| Copies in a cluster | 3, 5 or 7. The shared journal is never shortened, and the members cannot change while running | `--cluster` |
 | Order IDs | About 4.3 billion before the counter repeats | 32-bit counter |
 | Time stamps | Nanoseconds since midnight UTC. A run over midnight sees them start again at 0 | `ns_since_midnight` |
 
-We assume a trusted network, a clock that is good enough for time stamps (matching does not depend on it), and one exchange process per set of addresses.
+We assume a trusted network, a clock that is good enough for time stamps (matching does not depend on it), and one exchange process, or one cluster, per set of addresses.
 
 ## 14. The browser version
 
@@ -462,6 +495,7 @@ We assume a trusted network, a clock that is good enough for time stamps (matchi
 | WEB-6 | It works on a phone, with a keyboard, in light and dark | `frontend/tests/e2e` runs as computer and as phone |
 | WEB-7 | The replay switches between demo data and a past Nasdaq day. It reads Nasdaq's packed files directly, also when only the first part was downloaded | `ItchCut.*` and `frontend/tests/e2e` |
 | WEB-8 | A visitor sees messages travel, get lost and be repaired, and can cause it with one click. A first visit starts with a short walkthrough that can be skipped, and six guided things to try show every main feature | `frontend/tests/e2e` |
+| WEB-9 | A visitor can switch off any of three exchanges and see that the others go on, and that an order sent again counts once | `ClusterDemo.*`, `frontend/tests/unit` and `frontend/tests/e2e` |
 
 ## 15. Future work
 
@@ -470,7 +504,8 @@ We assume a trusted network, a clock that is good enough for time stamps (matchi
 | **Kernel bypass on a real card**, then for sending and TCP too | Drivers, zero copy, and how much of a TCP stack one needs | Large |
 | **Encrypted logins and traffic** (TLS) | Security without losing much latency | Medium |
 | **Sharding**: several matching threads, split by symbol | Scaling without locks, merging feeds | Medium |
-| **Replication** of the journal to a second machine | Agreement between machines, fail-over | Large |
+| **Shorten the shared journal** by saving the books, and let a new machine join | The other half of Raft | Large |
+| **Three real machines** for the cluster | What a real network and three real disks do to the numbers | Medium, needs machines |
 | **Hardware timestamps** from the network card | Measuring what really happens on the wire | Medium, needs hardware |
 | **FPGA** feed handler | Hardware design, steady latency | Very large |
 | **arm64 in CI** | Memory ordering on a second kind of CPU | Small |

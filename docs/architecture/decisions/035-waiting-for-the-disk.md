@@ -32,7 +32,7 @@ So a copy that comes back after a power failure **has no voice at first**. It do
 
 How does a copy know that the power failed? The journal header holds the kernel's `boot_id`, which is new at every start of the machine, and a mark that says whether the program was closed properly. Another `boot_id` and no mark: something may be missing.
 
-**The two modes write in different ways.** Without waiting, the journal is a memory-mapped file ([015](015-mmap-journal.md)): saving an entry is one copy in memory, without a system call. My first version did the same with waiting, and called `msync`. Order to reply took about 1,900 µs. The reason: after a change through a mapping, ext4 must also save the time of the change, and that is a second, slow trip to the disk. A small test with three programs on one disk showed 680 µs for one wait with a mapping and 80 µs with `pwrite` + `fdatasync`. So with waiting, entries are written with `pwrite`, into space that was filled with zeros before.
+**The two modes write in different ways.** Without waiting, the journal is a memory-mapped file ([015](015-mmap-journal.md)): saving an entry is one copy in memory, without a system call. The first version did the same with waiting, and called `msync`. Order to reply took about 1,900 µs. The reason: after a change through a mapping, ext4 must also save the time of the change, and that is a second, slow trip to the disk. A small test with three programs on one disk showed 680 µs for one wait with a mapping and 80 µs with `pwrite` + `fdatasync`. So with waiting, entries are written with `pwrite`, into space that was filled with zeros before.
 
 ## Why
 

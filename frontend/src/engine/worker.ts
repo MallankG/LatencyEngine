@@ -6,10 +6,11 @@ const FRAME_MS = 66
 const OPEN = 9.5 * 3600
 
 let engine: EngineModule
-let shown: 'sim' | 'replay' | 'none' = 'none'
+let shown: 'sim' | 'replay' | 'cluster' | 'none' = 'none'
 let paused = false
 let haveSim = false
 let haveReplay = false
+let haveCluster = false
 let playing = true
 let speed = 10
 let clock = 0 // replay time in seconds
@@ -143,9 +144,13 @@ function handle(r: Request) {
         haveSim = true
       }
       if (shown === 'replay' && !haveReplay) demoDay()
+      if (shown === 'cluster' && !haveCluster) {
+        call('clu_new', Date.now() % 1_000_000)
+        haveCluster = true
+      }
       break
     case 'pause': paused = r.paused; break
-    case 'sim': call(r.call[0], ...r.call.slice(1)); break
+    case 'sim': case 'cluster': call(r.call[0], ...r.call.slice(1)); break
     case 'open': void open(r.file, r.stocks); break
     case 'source':
       if (r.what === 'demo' && file) demoDay()
@@ -178,6 +183,9 @@ function frame(step: boolean) {
     if (clock >= limits[1]) playing = false
     call('rep_play', clock)
     post({ kind: 'replay', state: readReplay() })
+  } else if (shown === 'cluster') {
+    call('clu_step', ms)
+    post({ kind: 'cluster', state: JSON.parse(ask('clu_state')) })
   }
 }
 

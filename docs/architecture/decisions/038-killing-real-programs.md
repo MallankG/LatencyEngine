@@ -14,7 +14,7 @@ The simulation ([033](033-simulated-cluster.md)) is thorough, but its network, d
 
 Option 3, in one program: `le_cluster_lab`.
 
-**`--mode=kill`** starts three real exchanges and four clients that trade all the time. The messages between the copies are slow, uneven, and 1% get lost. Several times a second, a random copy is killed, mostly the leader, and sometimes two copies at once. Each comes back after a short, random time. At the end:
+**`--mode=kill`** starts three real exchanges and four clients that trade all the time. The messages between the copies are slow, uneven, and 1% get lost. Two or three times a second, a random copy is killed, mostly the leader, and sometimes two copies at once. Each comes back after a short, random time. At the end:
 
 1. All journals are the same, byte for byte.
 2. All copies end in the same state.
@@ -28,7 +28,7 @@ Option 3, in one program: `le_cluster_lab`.
 
 Checks 3 and 4 do not ask the cluster whether it did well. They compare what clients really received with a second, simple program that has no Raft in it.
 
-**Can this test fail at all?** I planted four bugs in the real programs. Three were noticed at once. The fourth, "answer before it is agreed", was not: on one computer the copies are so close together that a kill almost never hits the short moment when only the leader has an order. That is why the network is slow in this test. With 0.5 to 1 ms between the copies, it was noticed in three runs out of three.
+**Can this test fail at all?** Four bugs were planted in the real programs. Three were noticed at once. The fourth, "answer before it is agreed", was not: on one computer the copies are so close together that a kill almost never hits the short moment when only the leader has an order. That is why the network is slow in this test. With 0.5 to 1 ms between the copies, it was noticed in three runs out of three.
 
 ## What it costs us
 

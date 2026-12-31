@@ -285,3 +285,25 @@ test('the page stays where it is while trades come in', async ({ page }) => {
   await page.waitForTimeout(1500) // about 15 trades
   expect(await page.evaluate(() => scrollY)).toBe(before)
 })
+
+test('switch off the leader, and the market goes on', async ({ page }) => {
+  test.setTimeout(90_000)
+  await page.goto('/#cluster')
+  const status = page.getByRole('status', { name: 'State of the cluster' })
+  await expect(status).toContainText('the other two have the same journal')
+  const leader = Number((await status.textContent())!.match(/Exchange (\d) leads/)![1])
+  await panel(page, 'Your orders').getByRole('button', { name: /^Buy 100/ }).click()
+  await page.getByRole('button', { name: `Switch off Exchange ${leader}` }).click()
+  await expect(status).toContainText('Nobody leads')
+  await expect(status).toContainText('Trading goes on with two of three', { timeout: 20_000 })
+  await expect(panel(page, 'Your orders').getByRole('row', { name: /^1 Buy 100/ })).toContainText(/In the book|traded|Traded/, { timeout: 10_000 })
+  await expect(fact(page, 'Your orders', 'Orders that counted twice')).toHaveText('None')
+  await page.getByRole('button', { name: `Switch on Exchange ${leader}` }).click()
+  await expect(status).toContainText('the other two have the same journal')
+  await expect(fact(page, `Exchange ${leader}`, 'Book compared')).toHaveText('Equal', { timeout: 15_000 })
+
+  const now = Number((await status.textContent())!.match(/Exchange (\d) leads/)![1])
+  for (const n of [1, 2, 3].filter((x) => x !== now)) await page.getByRole('button', { name: `Switch off Exchange ${n}` }).click()
+  await expect(status).toContainText('Trading has stopped')
+  await expect.poll(async () => parseFloat((await fact(page, 'What happened', 'Silent for').textContent())!), { timeout: 15_000 }).toBeGreaterThan(5)
+})

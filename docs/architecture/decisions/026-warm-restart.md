@@ -51,7 +51,7 @@ A **power failure** can lose commands whose IDs clients have already seen. Using
 
 ## When it would be the wrong choice
 
-When a break of some seconds is too long, or no order may ever be lost. Then you need a second machine that follows along.
+When a break of some seconds is too long, or no order may ever be lost. Then you need more machines that follow along: the cluster mode ([032](032-raft.md)).
 
 ## How to check it
 

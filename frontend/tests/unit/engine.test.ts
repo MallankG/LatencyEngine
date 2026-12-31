@@ -1,7 +1,7 @@
 // Runs the committed .wasm file itself.
 import { readFileSync } from 'node:fs'
 import { beforeAll, describe, expect, it } from 'vitest'
-import type { Golden, ReplayState, SimState } from '../../src/engine/types'
+import type { ClusterState, Golden, ReplayState, SimState } from '../../src/engine/types'
 import load, { type EngineModule } from '../../src/wasm/engine.js'
 
 let engine: EngineModule
@@ -90,5 +90,59 @@ describe('replay', () => {
     expect(call('rep_load', at, junk.length)).toBe('not an ITCH 5.0 file')
     engine._free(at)
     expect(replay().stocks.length).toBe(12)
+  })
+})
+
+describe('three exchanges', () => {
+  const state = (): ClusterState => JSON.parse(call('clu_state'))
+  const wait = (seconds: number) => { for (let i = 0; i < seconds * 10; i++) run('clu_step', 100) }
+  const equal = (c: ClusterState) => c.machines.every((m) => m.same.every((s) => s !== 0))
+
+  it('go on without the leader, and count an order once', () => {
+    run('clu_new', 7)
+    let c = state()
+    const first = c.leader
+    expect(first).toBeGreaterThanOrEqual(0)
+    expect(c.market.prints.length).toBeGreaterThan(0)
+    run('clu_order', 0, 100, 1_000_000)
+    run('clu_power', first, 0)
+    c = state()
+    expect(c.machines[first].up).toBe(false)
+    expect(c.orders[0].slice(5)).toEqual([0, 0])
+    wait(12)
+    c = state()
+    expect(c.leader).not.toBe(first)
+    expect(c.leader).toBeGreaterThanOrEqual(0)
+    expect(c.orders[0].slice(5)).toEqual([1, 1])
+    expect(c.again).toBeGreaterThan(0)
+    run('clu_power', first, 1)
+    wait(8)
+    c = state()
+    expect(c.machines.map((m) => m.up)).toEqual([true, true, true])
+    expect(c.machines[0].same).toEqual([1, 1, 1])
+    expect(equal(c)).toBe(true)
+  })
+
+  it('stop when only one is left', () => {
+    const { leader } = state()
+    run('clu_power', (leader + 1) % 3, 0)
+    run('clu_power', (leader + 2) % 3, 0)
+    wait(6)
+    const before = state()
+    expect(before.leader).toBe(-1)
+    wait(5)
+    expect(state().messages).toBe(before.messages)
+    run('clu_power', (leader + 1) % 3, 1)
+    wait(12)
+    expect(state().messages).toBeGreaterThan(before.messages)
+  })
+
+  it('survive odd input', () => {
+    for (const v of [NaN, -1, 1e300, Infinity]) {
+      run('clu_step', v)
+      run('clu_order', v, v, v)
+      run('clu_power', v, v)
+    }
+    expect(equal(state())).toBe(true)
   })
 })

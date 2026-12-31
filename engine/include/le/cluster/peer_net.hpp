@@ -65,7 +65,7 @@ public:
         l.due = now + trouble_.delay + (trouble_.jitter ? rng_() % trouble_.jitter : 0);
         l.order = ++order_;
         l.m = m;
-        std::copy_n(entries, m.count, l.entries.data());
+        if (entries != nullptr) std::copy_n(entries, m.count, l.entries.data());
         late_.push(l);
     }
     // Sends what was held back until now. Returns when the next one is due, 0 = none.

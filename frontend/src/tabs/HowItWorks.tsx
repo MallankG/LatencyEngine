@@ -12,6 +12,7 @@ const steps = [
   { panel: 'packets', title: 'Lost packets', text: 'Networks lose data. Set both cables to 40% and the trader keeps finding holes in the message numbers. It asks only for what is missing, and its book stays right.' },
   { panel: 'crash', title: 'A crash', text: 'Crash the exchange and start it again. It does every order from its journal once more, in the same order, and ends in exactly the same state. The two fingerprints prove it.' },
   { panel: 'auction', title: 'An auction', text: 'Collect orders for some seconds, then finish. One price is chosen so that the most shares change hands.' },
+  { panel: 'cluster', title: 'A dead exchange', text: 'Three exchanges keep the same journal. Switch off the one that leads: the other two vote for a new leader, and the market goes on without losing an order.' },
 ]
 
 export function HowItWorks({ engine, onTry }: { engine: Engine; onTry: (panel: string) => void }) {
@@ -23,7 +24,7 @@ export function HowItWorks({ engine, onTry }: { engine: Engine; onTry: (panel: s
       <div className="cover">
         <div className={cn(measure, 'grid gap-x-12 gap-y-3 py-9 lg:grid-cols-2 lg:items-end')}>
           <h2 className="broad max-w-[22ch] text-[2rem] leading-[1.06] font-bold sm:text-[2.5rem]">A real exchange engine, small enough to take apart</h2>
-          <p className="max-w-[60ch] text-[17px] leading-relaxed text-muted-foreground">Five stops, each with something to do. Every button takes you to the right place in the simulator.</p>
+          <p className="max-w-[60ch] text-[17px] leading-relaxed text-muted-foreground">Six stops, each with something to do. Every button takes you to the right place.</p>
         </div>
       </div>
       <div className={cn(measure, 'pt-4')}>
@@ -32,7 +33,7 @@ export function HowItWorks({ engine, onTry }: { engine: Engine; onTry: (panel: s
           <li key={s.panel} className="grid items-center gap-x-10 gap-y-2 py-4 md:grid-cols-[11rem_minmax(0,1fr)_auto]">
             <h3 className="text-lg font-semibold">{s.title}</h3>
             <p className="max-w-[78ch] text-[15px] text-muted-foreground">{s.text}</p>
-            <Button variant="outline" className="justify-self-start md:w-52" onClick={() => onTry(s.panel)}>Try it: {s.title.toLowerCase()}<ArrowRight className="ml-auto" /></Button>
+            <Button variant="outline" className="justify-self-start md:w-52" onClick={() => { if (s.panel === 'cluster') location.hash = 'cluster'; else onTry(s.panel) }}>Try it: {s.title.toLowerCase()}<ArrowRight className="ml-auto" /></Button>
           </li>
         ))}
       </ol>
@@ -52,7 +53,7 @@ export function HowItWorks({ engine, onTry }: { engine: Engine; onTry: (panel: s
         <div className="grid grid-rows-[1fr_auto] gap-px">
           <Panel title="What is real here">
             <div className="grid gap-3 text-sm text-muted-foreground">
-              <p>The exchange, its messages, the repair of lost ones, the order book, the market maker and its risk limits are the same C++ code that runs on Linux, compiled to WebAssembly so a browser can run it.</p>
+              <p>The exchange, its messages, the voting of the three exchanges, the repair of lost ones, the order book, the market maker and its risk limits are the same C++ code that runs on Linux, compiled to WebAssembly so a browser can run it.</p>
               <p>Simulated are the network, the clock, the traders and the journal, which lives in memory instead of a file. Nothing you do here leaves your computer.</p>
               <p>You can check that both versions agree. Your browser runs a fixed market with lost packets, an auction and a crash, and compares the result with the one from Linux.</p>
             </div>

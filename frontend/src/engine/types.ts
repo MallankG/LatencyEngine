@@ -68,6 +68,34 @@ export interface ReplayState extends Market {
   jump: number // `no` of the last seek that is done
   file: string // empty: the demo day
 }
+// Three exchanges that keep the same journal.
+export interface Machine {
+  up: boolean
+  leading: boolean
+  ready: boolean // leads, and has everything that was agreed before
+  term: number // number of the last election it knows
+  journal: number
+  agreed: number
+  applied: number
+  resting: number
+  same: (1 | 0 | -1)[] // books compared with each machine: equal, different, nothing to compare
+}
+export type Moving = [from: number, to: number, way: number, kind: number] // kind: 0 orders, 1 answers and heartbeats, 2 votes
+export type MyRequest = [no: number, side: 0 | 1, price: number, qty: number, filled: number, state: number, answers: number]
+export type ClusterNews = [no: number, time: number, what: number, machine: number, term: number]
+export interface ClusterState {
+  time: number
+  leader: number // -1: nobody
+  silent: number // seconds since the last market data
+  messages: number
+  asked: number
+  again: number
+  machines: Machine[]
+  moving: Moving[]
+  orders: MyRequest[]
+  news: ClusterNews[]
+  market: Omit<Market, 'time'>
+}
 export interface Golden {
   engine: string; day: string; cash: number
   wantEngine: string; wantDay: string; wantCash: number
@@ -86,13 +114,18 @@ export type SimCall =
   | ['sim_maker', number]
   | ['sim_rate', number]
 
+export type ClusterCall =
+  | ['clu_power', machine: number, on: number]
+  | ['clu_order', side: number, qty: number, price: number]
+
 export type Source = 'demo' | 'nasdaq'
 export interface Opening { share: number; time: number } // share: how much of the file is read, 0 to 1
 
 export type Request =
-  | { kind: 'show'; what: 'sim' | 'replay' | 'none' }
+  | { kind: 'show'; what: 'sim' | 'replay' | 'cluster' | 'none' }
   | { kind: 'pause'; paused: boolean }
   | { kind: 'sim'; call: SimCall }
+  | { kind: 'cluster'; call: ClusterCall }
   | { kind: 'open'; file: File; stocks: string }
   | { kind: 'source'; what: Source }
   | { kind: 'play'; playing: boolean }
@@ -104,6 +137,7 @@ export type Request =
 export type Reply =
   | { kind: 'sim'; state: SimState }
   | { kind: 'replay'; state: ReplayState }
+  | { kind: 'cluster'; state: ClusterState }
   | { kind: 'golden'; result: Golden }
   | { kind: 'opening'; progress: Opening }
   | { kind: 'opened' }

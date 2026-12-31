@@ -80,3 +80,12 @@ Exercise 1: at $5.01, 300 shares are wanted and 400 are offered, so 300 trade. A
 2. The page would freeze while the C++ runs, and the market would stop while the page draws.
 3. The standard says exactly which numbers `std::mt19937_64` gives, but leaves the method of the distributions to each library.
 4. The old orders in the file were placed by people who never saw ours. Being filled at our own price depends on our place in the queue, and we cannot know it.
+
+**16. Three machines that agree**
+Exercise 1: with five, two may die. With four, only one, because more than half of four is three. So a fourth machine costs money and helps nothing. Exercise 3: with a long way, a second machine often stands for election before it has heard of the first one. The votes are split, and everybody has to wait again.
+1. Each has more than half of the machines, so they would share at least one. That one has only one vote per term.
+2. Before that, a new leader may go on without it. Then a trade that a client already knows about would have to be undone.
+3. A machine that forgets its vote can vote again in the same term. Then there can be two leaders. A lost order can be replaced by the other copies, but nobody else remembers my vote.
+4. A machine that has a newer last entry can still win an election and replace it. The entry is safe once an entry of the new leader's own term stands behind it on a majority.
+5. It cannot tell "the others are dead" from "I cannot reach them". In the second case they may be trading without it.
+6. If each machine used its own clock, the feed after a takeover would not fit the feed before it, and the copies would not hold the same history.
