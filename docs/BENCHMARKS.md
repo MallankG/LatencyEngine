@@ -151,20 +151,20 @@ A gap is closed after about 20 µs (p50).
 
 ## Three exchanges instead of one
 
-`engine/scripts/cluster_bench.sh`: 5,000 orders per second for 4 seconds, order sent to reply received. All three copies run on one machine, each with its own core. Five runs each, the range of the p50 and p99 values. (Raw output: [cluster_latency.txt](../engine/scripts/numbers/cluster_latency.txt), date 2026-12-31.)
+`engine/scripts/cluster_bench.sh`: 5,000 orders per second for 4 seconds, order sent to reply received. All three copies run on one machine, each with its own core. Five runs each (two with a made-up delay), the range of the p50 and p99 values. (Raw output: [cluster_latency.txt](../engine/scripts/numbers/cluster_latency.txt), date 2026-12-31.)
 
 | | p50 | p99 |
 |---|---|---|
-| One exchange with a journal | 10.5 to 11.2 µs | 23 to 28 µs |
-| Cluster, not waiting for disks (the default) | **15.5 to 17.2 µs** | 24 to 40 µs |
-| Cluster, waiting for the disk on every copy | **102 to 111 µs** | 0.8 to 12.5 ms |
-| Cluster, 25 µs one way between copies (made up) | 65 to 66 µs | 88 to 168 µs |
-| Cluster, 250 µs one way between copies (made up) | 519 µs | 542 to 612 µs |
+| One exchange with a journal | 10.7 to 11.7 µs | 24 to 34 µs, once 1.3 ms |
+| Cluster, not waiting for disks (the default) | **16.5 to 17.2 µs** | 28 to 62 µs |
+| Cluster, waiting for the disk on every copy | **95 to 106 µs** | 0.7 to 1.2 ms |
+| Cluster, 25 µs one way between copies (made up) | 65 to 66 µs | 95 to 96 µs |
+| Cluster, 250 µs one way between copies (made up) | 519 µs | 550 to 558 µs |
 
 Before building it, the guess was 25 to 35 µs without the disk and about 100 µs with it.
 
 - **A second copy costs about 6 µs here**: one packet to another program and one back, through the kernel but not over a cable. On real machines the cable and two network cards come on top. The rows with a made-up delay show what that means: an order pays for one round trip.
-- **The three copies share one disk.** On three machines each would have its own, so the row with waiting may look better there. Its p99 is bad and changes a lot from run to run: some trips to this disk take milliseconds.
+- **The three copies share one disk.** On three machines each would have its own, so the row with waiting may look better there. Its p99 is bad: some trips to this disk take milliseconds. In an earlier series it even reached 12.5 ms.
 - **The first version with waiting took 1,900 µs.** It wrote through a memory-mapped file. `pwrite` + `fdatasync` made it 20 times faster ([decision 035](architecture/decisions/035-waiting-for-the-disk.md)).
 - **The single exchange did not change.** The version from before the cluster and the current one, taking turns, four runs each at 20,000 orders per second: p50 of 9.3 to 12.0 µs before and 9.7 to 10.1 µs now. `bench_match` gives the same numbers for both, too.
 
@@ -174,22 +174,22 @@ The [Raft paper](https://raft.github.io/raft.pdf) (section 9.3) killed the leade
 
 | 5 copies, waiting 12 to 24 ms | Trials | Average | 99% | Longest |
 |---|---|---|---|---|
-| **15 ms round trip, as in the paper** | 1,000 | **78.0 ms** | 231 ms | 437 ms |
-| 10 ms round trip | 300 | 45.9 ms | 127 ms | 243 ms |
-| 5 ms round trip | 300 | 25.7 ms | 63 ms | 78 ms |
-| 2.5 ms round trip | 300 | 18.9 ms | 48 ms | 62 ms |
-| 1 ms round trip | 300 | 16.9 ms | 35 ms | 40 ms |
-| No added delay | 1,000 | 15.1 ms | 31 ms | 47 ms |
-| 15 ms round trip, asking first (pre-vote) | 300 | 54.9 ms | 130 ms | 153 ms |
+| **15 ms round trip, as in the paper** | 1,000 | **80.2 ms** | 258 ms | 341 ms |
+| 10 ms round trip | 300 | 43.8 ms | 140 ms | 203 ms |
+| 5 ms round trip | 300 | 26.1 ms | 80 ms | 147 ms |
+| 2.5 ms round trip | 300 | 18.3 ms | 45 ms | 53 ms |
+| 1 ms round trip | 300 | 16.3 ms | 36 ms | 44 ms |
+| No added delay | 1,000 | 15.4 ms | 33 ms | 48 ms |
+| 15 ms round trip, asking first (pre-vote) | 300 | 54.2 ms | 130 ms | 219 ms |
 
 **We miss the paper's 35 ms.** With the same waiting times and a 15 ms round trip, ours needs more than twice as long. What we know and what we only suspect:
 
-- Known: the time grows much faster than the round trip. With 15 ms, messages need 7.5 ms one way, but the waiting times of the servers differ by only 12 ms. So a second server often stands for election before it has heard of the first one, and the votes are split. New leaders were even voted out again: 2,315 times in 1,000 trials.
+- Known: the time grows much faster than the round trip. With 15 ms, messages need 7.5 ms one way, but the waiting times of the servers differ by only 12 ms. So a second server often stands for election before it has heard of the first one, and the votes are split. New leaders were even voted out again: 2,237 times in 1,000 trials.
 - Suspected: in our test the 15 ms are only network. The paper explains (section 5.6) that a server must save its vote before it answers, and that the time of a round depends on the storage. So a part of its 15 ms was probably the disk. A vote that waits for a disk has already arrived, and that server does not stand for election any more. We did not test this.
 
-**What we use is slower on purpose.** The default is 150 to 300 ms, as the paper advises, with pre-vote. Three copies had a new leader after 188 ms on average, 279 ms at most (150 trials). The client then finds it by itself. In the kill test the longest silence for a client was between 0.6 and 1.1 seconds, with several kills in a row, sometimes of two copies at once.
+**What we use is slower on purpose.** The default is 150 to 300 ms, as the paper advises, with pre-vote. Three copies had a new leader after 186 ms on average, 286 ms at most (150 trials). The client then finds it by itself. In the kill test the longest silence for a client was between 0.5 and 1.1 seconds, with several kills in a row, sometimes of two copies at once.
 
-A new leader takes orders a little later than it is elected, because it must first get one entry of its own to a majority: 5 ms later without added delay, 121 ms later with 15 ms. Both times are in [cluster_election.txt](../engine/scripts/numbers/cluster_election.txt).
+A new leader takes orders a little later than it is elected, because it must first get one entry of its own to a majority: almost at once without added delay, 104 ms later with 15 ms. Both times are in [cluster_election.txt](../engine/scripts/numbers/cluster_election.txt).
 
 ## Things that did not work, or surprised us
 

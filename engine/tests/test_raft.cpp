@@ -2,7 +2,9 @@
 // the same runs with a planted mistake that they must notice.
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <memory>
+#include <random>
 #include <vector>
 
 #include "le/raft/node.hpp"
@@ -105,6 +107,49 @@ TEST(Raft, NoVoteForSomebodyWhoLacksEntries) {
     EXPECT_FALSE(n.last(Kind::VoteReply).ok);
     n.hear(vote(2, 5, 2, 2));
     EXPECT_TRUE(n.last(Kind::VoteReply).ok);
+}
+
+// Found by the simulated cluster, once in 2,000 runs: refusals that arrived in another
+// order sent the leader back to a place that was refused again, forever.
+TEST(Raft, AFollowerWithLeftoversCatchesUpInAnyOrder) {
+    for (std::uint64_t seed = 0; seed < 200; ++seed) {
+        std::mt19937_64 rng(seed);
+        Lonely leader, follower;
+        follower.cfg.id = 1;
+        follower.restart();
+        for (Index i = 1; i <= 16; ++i) follower.disk.append(entry(static_cast<Term>((i + 1) / 2), i));  // eight old terms
+        follower.disk.save_vote(8, kNobody);
+        leader.disk.append(entry(1, 1));
+        for (Index i = 2; i <= 40; ++i) leader.disk.append(entry(9, i));
+        leader.disk.save_vote(9, kNobody);
+        leader.cfg.max_entries = 1;
+        leader.cfg.window = 32;
+        leader.restart();
+        leader.win();
+        Time now = leader.node->timer();
+        int rounds = 0;
+        for (; rounds < 300 && follower.disk.last() < leader.disk.last(); ++rounds) {
+            if (rounds < 100) leader.node->propose({}, 0);  // trading goes on meanwhile
+            now = std::max(now, leader.node->timer());
+            // Somebody else has to answer, or the leader steps down.
+            leader.hear({.kind = Kind::AppendReply, .from = 2, .ok = 1, .term = leader.node->term()}, {}, now);
+            leader.node->tick(now);
+            leader.node->flush();
+            auto to_follower = std::move(leader.out);
+            leader.out.clear();
+            std::erase_if(to_follower, [](const auto& x) { return x.m.to != 1; });
+            // The first refusals arrive last (seed 0) or anywhere.
+            if (seed != 0) std::shuffle(to_follower.begin(), to_follower.end(), rng);
+            for (const auto& x : to_follower) follower.hear(x.m, x.entries, now);
+            auto to_leader = std::move(follower.out);
+            follower.out.clear();
+            std::reverse(to_leader.begin(), to_leader.end());
+            for (const auto& x : to_leader) leader.hear(x.m, {}, now);
+        }
+        ASSERT_EQ(follower.disk.last(), leader.disk.last()) << "seed " << seed;
+        for (Index i = 1; i <= leader.disk.last(); ++i)
+            ASSERT_EQ(follower.disk.at(i).term, leader.disk.at(i).term) << "entry " << i;
+    }
 }
 
 TEST(Raft, AgreedMeansOnMoreThanHalf) {

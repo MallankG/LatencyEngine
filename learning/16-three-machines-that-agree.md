@@ -73,6 +73,8 @@ So the Raft code never looks at a clock, a file or a socket. Everything comes in
 
 And how do you know that the test is good? **Break the code on purpose.** We planted 14 known mistakes. Our first simulation missed three of them, although it looked thorough. That is why there are two.
 
+It also found a mistake that nobody had planted, once in about 2,000 runs. Read the story in [decision 033](../docs/architecture/decisions/033-simulated-cluster.md), and try to find the flaw yourself after step 2.
+
 ## Try it
 
 In the web page, tab "Cluster": send an order and switch off the leader before the answer comes.

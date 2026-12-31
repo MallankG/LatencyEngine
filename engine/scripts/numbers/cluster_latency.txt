@@ -3,22 +3,22 @@ cpu: Intel(R) Xeon(R) Processor @ 2.10GHz | 4 vCPUs, all programs on this machin
 
 5000 orders/s for 4 s, order sent -> reply received, in ns
                                       samples       p50       p90       p99     p99.9         max
-one exchange, journal                          20000     10483     13592     24746     58514      275061
-cluster, not waiting for disks                 20000     16579     19748     29988    440809     2297805
-cluster, waiting for disks                     20000    102400    168717    881619   3682517     5949195
-cluster, 25 us between copies                  20000     64853     69242     87771    308176     1154592
-cluster, 250 us between copies                 19999    518828    522729    612452   2012899     3733097
-one exchange, journal                          20000     11215     13287     23283    191147     1178280
-cluster, not waiting for disks                 20000     17188     21211     38522    267216     1813692
-cluster, waiting for disks                     19999    103863    177494    784095   2028506     3104591
-cluster, 25 us between copies                  20000     65828     86796    167741   1591596     2900134
-cluster, 250 us between copies                 20000    518829    518829    542234   1513576     3204268
-one exchange, journal                          20000     11032     14080     23649     78994      366057
-cluster, not waiting for disks                 20000     16335     21211     40472   1365341     2730213
-cluster, waiting for disks                     20000    111177    188221   2512225  19972971    23693894
-one exchange, journal                          20000     10849     13714     22552    115566     1255621
-cluster, not waiting for disks                 20000     16335     19261     27794     67779      218977
-cluster, waiting for disks                     20000    103863    183345   1022054   2137732     2500392
-one exchange, journal                          20000     10849     13653     27916    468116     3425989
-cluster, not waiting for disks                 20000     15542     18529     24015     52663      233525
-cluster, waiting for disks                     19998    110202    331582  12545519  25590363    29105110
+one exchange, journal                          20000     11032     15421     28647    147261     2045884
+cluster, not waiting for disks                 20000     16457     19748     28891    393997     2164613
+cluster, waiting for disks                     20000    100937    193098   1170291   3027153     4787750
+cluster, 25 us between copies                  20000     65828     70705     94598   1256111     2226813
+cluster, 250 us between copies                 20000    518829    522730    550037    967441     1345694
+one exchange, journal                          20000     10849     13287     26697    144335      679331
+cluster, not waiting for disks                 20000     16579     20845     27916     62171      435840
+cluster, waiting for disks                     20000     97524    167741    873817   2496620     3526309
+cluster, 25 us between copies                  20000     64853     70705     95573    407651     1134824
+cluster, 250 us between copies                 20000    518827    526629    557837   1521374     3521043
+one exchange, journal                          20000     10727     13287     23527   1100073     4682619
+cluster, not waiting for disks                 20000     17188     21089     32426    185296     4215953
+cluster, waiting for disks                     20000    106301    191147   1107872   2387387     3456730
+one exchange, journal                          20000     11398     15116     33645    142385      725601
+cluster, not waiting for disks                 20000     16944     22430     62171   6335168    10315852
+cluster, waiting for disks                     20000    100449    180419    975241   2839903     4810909
+one exchange, journal                          20000     11702     28038   1334131   1966089     2768666
+cluster, not waiting for disks                 20000     16579     19992     29257     78994     2023705
+cluster, waiting for disks                     20000     94598    162865    725580   1981692     2586974

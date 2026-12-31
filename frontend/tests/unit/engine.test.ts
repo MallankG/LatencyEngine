@@ -109,7 +109,7 @@ describe('three exchanges', () => {
     c = state()
     expect(c.machines[first].up).toBe(false)
     expect(c.orders[0].slice(5)).toEqual([0, 0])
-    wait(12)
+    wait(30)
     c = state()
     expect(c.leader).not.toBe(first)
     expect(c.leader).toBeGreaterThanOrEqual(0)
@@ -133,7 +133,7 @@ describe('three exchanges', () => {
     wait(5)
     expect(state().messages).toBe(before.messages)
     run('clu_power', (leader + 1) % 3, 1)
-    wait(12)
+    wait(30)
     expect(state().messages).toBeGreaterThan(before.messages)
   })
 

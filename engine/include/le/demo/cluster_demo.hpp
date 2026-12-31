@@ -26,7 +26,7 @@ class ClusterDemo {
 public:
     static constexpr std::size_t kMachines = 3;
     static constexpr std::uint64_t kTrip = 180 * kMs;  // from one exchange to another
-    static constexpr std::uint64_t kElectionMin = 1'500 * kMs, kElectionMax = 3'000 * kMs;
+    static constexpr std::uint64_t kElectionMin = 1'200 * kMs, kElectionMax = 4'000 * kMs;
 
     struct Moving {  // a message on its way, to be drawn
         std::uint32_t from = 0, to = 0;
