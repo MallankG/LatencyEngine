@@ -34,6 +34,7 @@ This is a learning project for one machine or a small trusted network. **Do not 
 | Snapshot service has no login | Anyone can read the books, and 16 slow clients can block it for 10 seconds at a time. Traders then use retransmission |
 | **Slow books on purpose** | A client can place many orders at far-away prices, then add and cancel a much better one again and again. Each step moves the ladder's window ("recenter ping-pong"). Many deep price levels also make each far-away order slower |
 | One command, much work | A large order that fills against thousands of small ones, or a fill-or-kill that checks thousands, holds up the matching thread for that long |
+| **Cluster: messages between copies** | No password, no encryption. A copy only checks that the sender's address is that of a member. Whoever can fake an address in that network can make copies accept orders nobody sent, or stop the exchange. Keep these ports in a network of their own |
 | `--xdp` | Needs root. A program that reads bytes from strangers should not have more rights than it needs |
 | Journal | Not encrypted. The checksums find damage, not a clever change by an attacker. When it is nearly full, the exchange accepts only cancels |
 

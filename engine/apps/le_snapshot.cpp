@@ -3,7 +3,7 @@
 #include <chrono>
 #include <thread>
 
-#include "app.hpp"
+#include "login.hpp"
 #include "le/exchange/snapshot.hpp"
 
 using app::ull;
@@ -14,7 +14,7 @@ int main(int argc, char** argv) {
         le::SnapshotConfig cfg;
         cfg.tcp = le::net::parse_endpoint(args.str("tcp", "127.0.0.1:31004", "address for clients"));
         cfg.retransmit =
-            le::net::parse_endpoint(args.str("retransmit", "127.0.0.1:31003", "exchange retransmit address"));
+            app::parse_endpoints(args.str("retransmit", "127.0.0.1:31003", "exchange retransmit address; of a cluster: all copies, with commas"));
         cfg.feed_a = le::net::parse_endpoint(args.str("feed-a", "239.192.0.1:31001", "market data feed A"));
         cfg.feed_b = le::net::parse_endpoint(args.str("feed-b", "239.192.0.2:31002", "market data feed B"));
         cfg.interface_ip = args.str("interface", "127.0.0.1", "local IP of the multicast network card");

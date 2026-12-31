@@ -240,3 +240,6 @@ Each page has the same parts: problem, options, choice, why, what it costs, when
 | 033 | [Simulated cluster](decisions/033-simulated-cluster.md) | Real code in a made-up world, and bugs planted on purpose |
 | 034 | [Exactly once](decisions/034-exactly-once.md) | Requests and reports are numbered |
 | 035 | [Waiting for the disk](decisions/035-waiting-for-the-disk.md) | Two modes; votes always wait |
+| 036 | [Copies talk over UDP](decisions/036-copies-talk-over-udp.md) | One packet per message, one thread per copy |
+| 037 | [The feed goes on](decisions/037-the-feed-goes-on.md) | Every copy builds the same feed, only the leader sends it |
+| 038 | [Killing real programs](decisions/038-killing-real-programs.md) | Random kills under load, then every reply is compared |

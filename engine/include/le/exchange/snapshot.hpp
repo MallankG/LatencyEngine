@@ -20,6 +20,7 @@
 #include "le/book/market_book.hpp"
 #include "le/common/clock.hpp"
 #include "le/exchange/itch_encode.hpp"
+#include "le/net/gap_requests.hpp"
 #include "le/net/mold_udp.hpp"
 #include "le/net/socket.hpp"
 
@@ -44,7 +45,7 @@ inline bool read_snapshot_header(const std::uint8_t* p, SnapshotInfo& h) noexcep
 struct SnapshotConfig {
     net::Endpoint feed_a{"239.192.0.1", 31001};
     net::Endpoint feed_b{"239.192.0.2", 31002};
-    net::Endpoint retransmit{"127.0.0.1", 31003};
+    std::vector<net::Endpoint> retransmit{{"127.0.0.1", 31003}};  // of every copy, if it is a cluster
     net::Endpoint tcp{"127.0.0.1", 0};
     std::string interface_ip = "127.0.0.1";
     std::uint32_t max_orders = 1U << 20;
@@ -68,12 +69,9 @@ public:
         : cfg_(cfg),
           feed_a_(net::udp_receiver(cfg.feed_a, cfg.interface_ip)),
           feed_b_(net::udp_receiver(cfg.feed_b, cfg.interface_ip)),
-          retransmit_(net::udp_sender(cfg.retransmit)),
           listener_(net::tcp_listen(cfg.tcp)),
-          copy_(std::make_unique<Copy>(cfg.max_orders)) {
-        net::hint_option(retransmit_, SOL_SOCKET, SO_RCVBUF, 8 << 20);
-        net::hint_option(retransmit_, SOL_SOCKET, SO_RCVBUFFORCE, 8 << 20);
-    }
+          retransmit_(cfg.retransmit),
+          copy_(std::make_unique<Copy>(cfg.max_orders)) {}
 
     // One turn. Returns true if there was anything to do.
     bool poll() {
@@ -143,10 +141,9 @@ private:
         return true;
     }
     void recover() {
-        std::uint8_t request[net::kMoldHeader];
-        while (copy_->rx.make_request(request, mono_ns(), cfg_.retransmit_timeout_ns))
-            net::udp_send(retransmit_, request, sizeof request);
-        while (receive(retransmit_)) {}
+        (void)retransmit_.ask(copy_->rx, mono_ns(), cfg_.retransmit_timeout_ns);
+        for (const net::Fd& fd : retransmit_.sockets())
+            while (receive(fd)) {}
     }
 
     void accept_clients() {
@@ -239,7 +236,8 @@ private:
     }
 
     SnapshotConfig cfg_;
-    net::Fd feed_a_, feed_b_, retransmit_, listener_;
+    net::Fd feed_a_, feed_b_, listener_;
+    net::GapRequests retransmit_;
     std::unique_ptr<Copy> copy_;
     Client clients_[kMaxClients];
     std::uint64_t last_good_ = 0, last_snapshot_ = 0;

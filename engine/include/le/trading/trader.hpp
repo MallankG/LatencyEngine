@@ -5,12 +5,14 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "le/book/market_book.hpp"
 #include "le/common/clock.hpp"
 #include "le/common/histogram.hpp"
 #include "le/exchange/itch_encode.hpp"
 #include "le/exchange/snapshot.hpp"
+#include "le/net/gap_requests.hpp"
 #include "le/net/mold_udp.hpp"
 #include "le/net/order_entry.hpp"
 #include "le/net/socket.hpp"
@@ -38,7 +40,10 @@ struct TraderConfig {
     std::uint64_t snapshot_timeout_ns = 5'000'000'000;  // then retransmission after all
 };
 
-class Trader {
+// `Client` is the order connection: net::OrderClient, or cluster::ClusterClient, which
+// finds the new leader by itself when an exchange machine dies.
+template <class Client>
+class BasicTrader {
 public:
     struct Stats {
         std::uint64_t packets = 0, duplicates = 0, gaps = 0, retransmit_requests = 0;
@@ -51,7 +56,7 @@ public:
 
     // Opens the feeds first. Messages sent before connect() are then waiting in
     // the socket, and anything older is repaired as a gap.
-    explicit Trader(const TraderConfig& cfg)
+    explicit BasicTrader(const TraderConfig& cfg)
         : cfg_(cfg),
           stock_(pad_ticker(cfg.symbol)),
           book_(cfg.max_orders),
@@ -69,11 +74,13 @@ public:
         if (joining_) rx_.hold();  // collect the live feed until the snapshot is here
     }
 
-    void connect(const net::Endpoint& orders, const net::Endpoint& retransmit) {
-        orders_ = net::OrderClient(orders, cfg_.login);
-        retransmit_ = net::udp_sender(retransmit);
-        net::hint_option(retransmit_, SOL_SOCKET, SO_RCVBUF, 8 << 20);
-        net::hint_option(retransmit_, SOL_SOCKET, SO_RCVBUFFORCE, 8 << 20);
+    void connect(const typename Client::Address& orders, const net::Endpoint& retransmit) {
+        connect(orders, std::vector{retransmit});
+    }
+    // Several addresses: if one does not answer, the next one is asked.
+    void connect(const typename Client::Address& orders, const std::vector<net::Endpoint>& retransmit) {
+        orders_ = Client(orders, cfg_.login);
+        retransmit_ = net::GapRequests(retransmit);
         was_connected_ = true;
         if (!joining_) return;
         join_until_ = mono_ns() + cfg_.snapshot_timeout_ns;
@@ -119,7 +126,7 @@ public:
     }
 
     bool connected() const noexcept { return orders_.connected(); }
-    const net::OrderClient& orders() const noexcept { return orders_; }
+    const Client& orders() const noexcept { return orders_; }
     bool session_over() const noexcept { return session_over_; }
     // Why the trader gave up on its book, or nullptr if it did not.
     const char* halt_reason() const noexcept { return halt_reason_; }
@@ -244,12 +251,9 @@ private:
 
     LE_COLD void recover() {
         if (!retransmit_) return;
-        std::uint8_t request[net::kMoldHeader];
-        while (rx_.make_request(request, ticks(), retransmit_ticks_)) {
-            ++stats_.retransmit_requests;
-            net::udp_send(retransmit_, request, sizeof request);
-        }
-        while (receive(retransmit_)) {}
+        stats_.retransmit_requests += retransmit_.ask(rx_, ticks(), retransmit_ticks_);
+        for (const net::Fd& fd : retransmit_.sockets())
+            while (receive(fd)) {}
     }
 
     // Best prices WITHOUT our own orders. Otherwise we would chase ourselves:
@@ -464,7 +468,8 @@ private:
 
     TraderConfig cfg_;
     Stock8 stock_;
-    net::Fd feed_a_, feed_b_, retransmit_;
+    net::Fd feed_a_, feed_b_;
+    net::GapRequests retransmit_;
     std::unique_ptr<net::XdpReceiver> xdp_;  // if set, feed_a_ and feed_b_ are not open
     net::MoldReceiver rx_;
     MarketBook book_;
@@ -477,7 +482,7 @@ private:
     Slot bid_{.side = Side::Buy}, ask_{.side = Side::Sell};
     Price reference_ = 0, last_mid_ = 0;
     std::uint64_t last_token_ = 0;
-    net::OrderClient orders_;
+    Client orders_;
     RiskGate risk_;
     std::int64_t cash_ = 0;
     std::uint64_t stale_ticks_, retransmit_ticks_;
@@ -489,5 +494,6 @@ private:
     std::uint64_t timed_packet_ = 0;  // arrival time of the last packet we measured
     Histogram to_decision_, to_sent_, gap_time_;
 };
+using Trader = BasicTrader<net::OrderClient>;
 
 }  // namespace le

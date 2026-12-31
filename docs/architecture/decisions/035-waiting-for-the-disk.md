@@ -14,7 +14,7 @@
 | **Two or three** lose power together | The last orders can be lost, **although clients got replies** | Nothing is lost |
 | Cost | A network round trip | The same, and a trip to the disk on every copy |
 
-A program crash is harmless in both modes. The journal is a memory-mapped file ([015](015-mmap-journal.md)), and what a program wrote there belongs to the kernel.
+A program crash is harmless in both modes. What a program wrote into the file belongs to the kernel, even if the program dies a moment later.
 
 ## Choice
 
@@ -31,6 +31,8 @@ Without waiting there is one more trap, and it is not in the paper. The paper as
 So a copy that comes back after a power failure **has no voice at first**. It does not vote and does not stand for election. It asks the leader how far the list goes, takes everything up to there, and only then counts again. In step 3, B stays silent, C has no majority alone, and the exchange stops instead of losing the order.
 
 How does a copy know that the power failed? The journal header holds the kernel's `boot_id`, which is new at every start of the machine, and a mark that says whether the program was closed properly. Another `boot_id` and no mark: something may be missing.
+
+**The two modes write in different ways.** Without waiting, the journal is a memory-mapped file ([015](015-mmap-journal.md)): saving an entry is one copy in memory, without a system call. My first version did the same with waiting, and called `msync`. Order to reply took about 1,900 µs. The reason: after a change through a mapping, ext4 must also save the time of the change, and that is a second, slow trip to the disk. A small test with three programs on one disk showed 680 µs for one wait with a mapping and 80 µs with `pwrite` + `fdatasync`. So with waiting, entries are written with `pwrite`, into space that was filled with zeros before.
 
 ## Why
 
