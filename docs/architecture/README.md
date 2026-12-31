@@ -236,3 +236,7 @@ Each page has the same parts: problem, options, choice, why, what it costs, when
 | 029 | [AF_XDP](decisions/029-af-xdp-receive.md) | Receive packets without a system call each |
 | 030 | [Browser version](decisions/030-browser-version.md) | The same C++ as WebAssembly, in simulated time |
 | 031 | [Look of the page](decisions/031-page-look.md) | shadcn/ui, copied into the repository, under a strict security header |
+| 032 | [Raft](decisions/032-raft.md) | Three copies, a majority decides; agree first, then match |
+| 033 | [Simulated cluster](decisions/033-simulated-cluster.md) | Real code in a made-up world, and bugs planted on purpose |
+| 034 | [Exactly once](decisions/034-exactly-once.md) | Requests and reports are numbered |
+| 035 | [Waiting for the disk](decisions/035-waiting-for-the-disk.md) | Two modes; votes always wait |
